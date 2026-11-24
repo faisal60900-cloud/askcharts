@@ -72,7 +72,8 @@ test("keep: the non-compliant out, the unknown kept, each stock fetched once a m
   calls = 0;
   sharia.setMode("filter");
   const kept = await sharia.keep(items, (x) => x.code, { finImpl });
-  assert.deepEqual(kept.map((x) => x.code), ["GOOD", "ERR"]);
+  // the filter: compliant only (an unknown one is left out too)
+  assert.deepEqual(kept.map((x) => x.code), ["GOOD"]);
   assert.equal(calls, 4); // TAP needed no statements
   await sharia.keep(items, (x) => x.code, { finImpl });
   assert.equal(calls, 4);

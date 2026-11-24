@@ -66,7 +66,9 @@ export function update({ on } = {}) {
 
 const n2 = (v, d = 2) => (v == null || !Number.isFinite(v) ? "—" : Number(v).toLocaleString("en-US", { maximumFractionDigits: d }));
 const pct = (v) => `${v > 0 ? "+" : ""}${Number(v).toFixed(1)}%`;
-const head = (k) => `${AGENTS[k].icon} ${AGENTS[k].name} · ${AGENTS[k].ar}\nتقريرك الخاص${st.record?.[k] ? `\n📋 سجله معك: ${st.record[k]}` : ""}`;
+// the header of a report; with the Sharia filter on, it says the picks are compliant stocks only
+const halal = () => (sharia.settings().on && sharia.settings().mode === "filter" ? "\n🕌 بس الأسهم الشرعية" : "");
+const head = (k) => `${AGENTS[k].icon} ${AGENTS[k].name} · ${AGENTS[k].ar}\nتقريرك الخاص${halal()}${st.record?.[k] ? `\n📋 سجله معك: ${st.record[k]}` : ""}`;
 
 // ---------- 🛡️ مدير المخاطر ----------
 // trades: the open trades marked as yours (trades.list().filter(t => t.mine)), each with its last price.
@@ -667,8 +669,9 @@ async function liveCapitol(send, ms = Date.now()) {
   if (first || !fresh.length) return 0;
   const usw = await import("./uswatch.js");
   const quotes = await nasdaqLiveQuotes([...new Set(fresh.map((r) => r.code))], "stocks").catch(() => ({}));
-  const keep1 = fresh.filter((r) => usw.priceOk(quotes[r.code]?.price ?? r.est));
-  await sharia.keep(keep1.map((r) => r.code), (c) => c).catch(() => {});
+  const keep0 = fresh.filter((r) => usw.priceOk(quotes[r.code]?.price ?? r.est));
+  const okC = new Set(await sharia.keep(keep0.map((r) => r.code), (c) => c).catch(() => keep0.map((r) => r.code)));
+  const keep1 = keep0.filter((r) => okC.has(r.code));
   const acts = await activities(keep1.map((r) => r.code));
   for (const r of keep1.slice(0, 6)) await send(capitolText(r, { act: acts[r.code], price: quotes[r.code]?.price, tag: sharia.tag(r.code) }));
   return keep1.length;
@@ -727,8 +730,10 @@ async function week(ms = Date.now()) {
       r.star = r.q.length === 2 && r.q.every((s) => s.surprise > 0.5) && f?.up50 && f?.up200 && f.rsi <= 68;
     }
   }
+  const all0 = days.flatMap((x) => x.list.map((r) => r.code));
+  const okW = new Set(await sharia.keep(all0, (c) => c).catch(() => all0));
+  for (const x of days) x.list = x.list.filter((r) => okW.has(r.code));
   const all = days.flatMap((x) => x.list.map((r) => r.code));
-  await sharia.keep(all, (c) => c).catch(() => {});
   return weekText(days, { tags: Object.fromEntries(all.map((c) => [c, sharia.tag(c)])), acts: await activities(all) });
 }
 

@@ -128,8 +128,8 @@ export async function check(code, { finImpl = financials, now = Date.now() } = {
   return r;
 }
 
-// Checks them all (so their marks are ready), then: in "filter" mode keeps the compliant and the
-// unknown ones; in "label" mode keeps all. Nothing when the filter is off.
+// Checks them all (so their marks are ready), then: in "filter" mode keeps the compliant ones only;
+// in "label" mode keeps all. Nothing when the filter is off.
 // codeOf(item) gives the code ("UBER", "US:UBER", "KW:NBK"). Six at a time.
 export async function keep(items, codeOf = (x) => x.code, opts = {}) {
   if (st.on === false || !items?.length) return items || [];
@@ -142,7 +142,8 @@ export async function keep(items, codeOf = (x) => x.code, opts = {}) {
     }
   };
   await Promise.all(Array.from({ length: Math.min(6, items.length) }, worker));
-  return st.mode === "filter" ? items.filter((_, k) => res[k].status !== "no") : items;
+  // the filter: only the stocks checked compliant ("ok"); an unknown one (no statements) is left out too
+  return st.mode === "filter" ? items.filter((_, k) => res[k].status === "ok") : items;
 }
 
 // the mark for a stock already checked: "🕌 شرعي", "⛔ غير شرعي (why)", or "" (off, or not checked)

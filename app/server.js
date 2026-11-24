@@ -500,6 +500,8 @@ async function handle(req, res) {
     if (p === "/api/sharia") {
       if (req.method === "POST") {
         const b = await readBody(req);
+        // { mode: "filter" | "label" } or { on }
+        if (b.mode) return send(res, 200, sharia.setMode(b.mode));
         return send(res, 200, sharia.setOn(b.on !== false));
       }
       if (q.codes) {
@@ -582,6 +584,12 @@ async function handle(req, res) {
     }
     if (p === "/api/kwwatch/run" && req.method === "POST") return send(res, 200, await kwwatch.runOnce());
     if (p === "/api/kwwatch/telegram-link" && req.method === "POST") return send(res, 200, await kwwatch.linkTelegram());
+    // a notice to Telegram (the US chat: you first, then the group)
+    if (p === "/api/telegram/notice" && req.method === "POST") {
+      const b = await readBody(req);
+      if (!b.text) return send(res, 400, { error: "text" });
+      return send(res, 200, await kwwatch.sendTelegram(String(b.text).slice(0, 3900), b.market || "us"));
+    }
     if (p === "/api/kwwatch/telegram-test" && req.method === "POST")
       return send(res, 200, await kwwatch.sendTelegram("✅ AskCharts: رسالة تجريبية من ماسح السوق الكويتي."));
     if (p === "/api/kwwatch/whatsapp-test" && req.method === "POST")
