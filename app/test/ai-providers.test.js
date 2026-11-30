@@ -99,7 +99,7 @@ test("a copilot.json from before 0.1.17 moves in under keys.anthropic; the rest 
   assert.equal(pub.hasKey, true);
   assert.equal(pub.keyHint, "3333");
   assert.equal(pub.context, false);
-  assert.deepEqual(pub.providers.map((p) => [p.id, p.hasKey]), [["anthropic", true], ["openai", false], ["xai", false]]);
+  assert.deepEqual(pub.providers.map((p) => [p.id, p.hasKey]), [["anthropic", true], ["openai", false], ["xai", false], ["freellm", false]]);
   assert.ok(!JSON.stringify(pub).includes(KEYS.anthropic));
 });
 
@@ -135,7 +135,7 @@ test("saving an OpenAI key keeps the Anthropic one, switches to OpenAI, and the 
   assert.equal(pub.provider, "openai");
   assert.equal(pub.model, "gpt-5");
   assert.equal(pub.keyHint, "1111");
-  assert.deepEqual(pub.providers.map((p) => [p.id, p.hasKey, p.model]), [["anthropic", true, "claude-test"], ["openai", true, "gpt-5"], ["xai", false, ""]]);
+  assert.deepEqual(pub.providers.map((p) => [p.id, p.hasKey, p.model]), [["anthropic", true, "claude-test"], ["openai", true, "gpt-5"], ["xai", false, ""], ["freellm", false, ""]]);
   const file = path.join(dir, "copilot.json");
   const saved = JSON.parse(fs.readFileSync(file, "utf8"));
   assert.equal(saved.keys.anthropic.key, KEYS.anthropic);
@@ -436,7 +436,7 @@ test("Anthropic is spoken to as before, and removing one provider's key leaves t
   assert.ok(r.body.tools.at(-1).cache_control);
   assert.deepEqual(events(res).at(-1), { t: "done", stop: "end_turn", usage: { input: 0, output: 1, cached: 0 } });
   const pub = copilot.removeKey("openai");
-  assert.deepEqual(pub.providers.map((p) => [p.id, p.hasKey]), [["anthropic", true], ["openai", false], ["xai", true]]);
+  assert.deepEqual(pub.providers.map((p) => [p.id, p.hasKey]), [["anthropic", true], ["openai", false], ["xai", true], ["freellm", false]]);
   assert.equal(pub.provider, "anthropic");
   assert.equal(pub.hasKey, true);
   leaks();

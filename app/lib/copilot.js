@@ -19,6 +19,9 @@ export const PROVIDERS = [
   { id: "anthropic", kind: "anthropic", name: "Anthropic (Claude, hosted)", label: "Anthropic", base: process.env.QT_AI_BASE || "https://api.anthropic.com" },
   { id: "openai", kind: "openai", name: "OpenAI (GPT, hosted)", label: "OpenAI", base: process.env.QT_AI_BASE_OPENAI || "https://api.openai.com" },
   { id: "xai", kind: "openai", name: "xAI (Grok, hosted)", label: "xAI", base: process.env.QT_AI_BASE_XAI || "https://api.x.ai" },
+  // FreeLLMAPI on this computer (github.com/tashfeenahmed/freellmapi): one OpenAI-compatible endpoint over
+  // the free tiers of many providers, with your own keys added in its dashboard. Its unified key goes here.
+  { id: "freellm", kind: "openai", name: "FreeLLMAPI (free providers, on this computer)", label: "FreeLLMAPI", base: process.env.QT_AI_BASE_FREELLM || "http://localhost:3001" },
 ];
 const API_VERSION = "2023-06-01";
 const MAX_TOKENS = 2048;
@@ -117,6 +120,12 @@ export async function listModels({ provider, key } = {}, fetchImpl = fetch) {
   if (!r.ok) throw bad(apiError(r.status, body, k, p), r.status === 400 || r.status === 401 || r.status === 403 ? 400 : 502);
   if (p.id === "openai") return oai.openaiModels(body);
   if (p.id === "xai") return oai.xaiModels(body);
+  // FreeLLMAPI: its routed models as they are ("auto" first when it offers it)
+  if (p.id === "freellm")
+    return (body.data || [])
+      .filter((m) => m?.id)
+      .map((m) => ({ id: m.id, name: m.id, created: m.created || "", deprecated: false }))
+      .sort((a, b) => (b.id === "auto") - (a.id === "auto"));
   return (body.data || [])
     .filter((m) => m && m.type === "model" && m.id && m.lifecycle !== "retired")
     .map((m) => ({ id: m.id, name: m.display_name || m.id, created: m.created_at || "", deprecated: m.lifecycle === "deprecated" }));
