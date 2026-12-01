@@ -300,3 +300,13 @@ test("the day's scorecard: each analyst's wins, stops and record, and today's hi
   assert.match(t, /🔔 اليوم:\n🎯 AAA \(سعود\) وصل الهدف الأول · الحين \+4\.2% من الدخول/);
   assert.doesNotMatch(t, /BBB \(سعود\) ضرب/);
 });
+
+test("🎓 the bar: weak kinds left out, higher in poor form; the form line", async () => {
+  const { weak, formLine } = await import("../lib/agents.js");
+  assert.equal(weak({ rate: 0.45, n: 40 }), false);
+  assert.equal(weak({ rate: 0.45, n: 40 }, 0, true), true);
+  assert.equal(weak({ rate: 0.45, n: 10 }, 0, true), false); // too few cases to judge
+  assert.match(formLine("tech", 0.5, { w: 8, n: 12, rate: 8 / 12 }), /📈 يتحسن: آخر 12 توصية 67%/);
+  assert.match(formLine("tech", 0.5, { w: 3, n: 12, rate: 0.25 }), /📉 تراجع.*🔒 رفع شرطه/);
+  assert.equal(formLine("tech", 0.5, { w: 1, n: 2, rate: 0.5 }), "");
+});

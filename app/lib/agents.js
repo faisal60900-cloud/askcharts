@@ -17,6 +17,7 @@ import * as kwwatch from "./kwwatch.js";
 import * as sharia from "./sharia.js";
 import * as learn from "./learn.js";
 import * as capitol from "./capitol.js";
+import * as econ from "./econ.js";
 import { write, ANALYST } from "./ai-write.js";
 import { nasdaqEarnings, nasdaqSurprise, nasdaqLiveQuotes, getCandles, nasdaqScreener } from "./providers.js";
 import { news as newsOf } from "./market-info.js";
@@ -142,7 +143,7 @@ export function insidersText(rows, { since = "", mine = [], top = 10, min = 250e
       ? `🟢 أكبر شراء من داخل الشركات (من فلوسهم، آخر أسبوع):\n\n${big
           .map((r) => {
             const L = lv[r.code] || {};
-            return stockBlock(r.code, { act: acts[r.code], mine: mineSet.has(r.code), lo: L.lo, hi: L.hi, stop: L.stop, targets: L.targets, price: L.price, fresh: L.fresh, note: `👔 ${roleAr(r.title, r.who)} اشترى ${n2(r.qty, 0)} سهم على ${n2(r.price)}$ = ${money(r.value)} (${r.date})${/^\+\d/.test(r.own) ? ` · زادت حصته ${r.own}` : /new/i.test(r.own) ? " · مركز جديد" : ""}` });
+            return stockBlock(r.code, { act: acts[r.code], mine: mineSet.has(r.code), lo: L.lo, hi: L.hi, stop: L.stop, targets: L.targets, price: L.price, fresh: L.fresh, note: `${L.odds ? `${oddsLine(L.odds)}\n   ` : ""}👔 ${roleAr(r.title, r.who)} اشترى ${n2(r.qty, 0)} سهم على ${n2(r.price)}$ = ${money(r.value)} (${r.date})${/^\+\d/.test(r.own) ? ` · زادت حصته ${r.own}` : /new/i.test(r.own) ? " · مركز جديد" : ""}` });
           })
           .join("\n\n")}`
       : "ما في شراء كبير من داخل الشركات آخر أسبوع.",
@@ -173,6 +174,16 @@ async function insiders(ms = Date.now()) {
   const acts = await activities(listed);
   const lv = {};
   for (const c of listed) lv[c] = await levels(c).catch(() => ({}));
+  // 🎓 what خالد learned: the kinds of chart that went nowhere after the insiders bought are left out
+  const mkt = await marketMood();
+  const tightNow = learn.tight("insiders"), base = baseOf("insiders");
+  for (const c of listed) {
+    const o = await oddsOf("insiders", c, mkt).catch(() => null);
+    if (weak(o, base, tightNow)) {
+      delete lv[c];
+      rows.splice(0, rows.length, ...rows.filter((r) => r.code !== c));
+    } else if (lv[c]) lv[c].odds = o;
+  }
   const text = insidersText(rows, { since, mine: myCodes("us"), acts, lv });
   // the five biggest, for the HR review: how the stocks the insiders bought did afterwards
   const seen = new Set();
@@ -271,11 +282,12 @@ async function tech() {
   const near0 = (await sharia.keep((us.settings().near || []).filter((n) => us.priceOk(n.price)), (n) => n.code)).slice(0, 6);
   // 🎓 what سالم learned: the odds of each stock's kind of setup, the weak kinds left out
   const odds = {};
+  const mkt = await marketMood();
   for (const n of near0) {
     const b = (await getCandles(`US:${n.code}`, "1D", 260).catch(() => ({ candles: [] }))).candles || [];
-    odds[n.code] = learn.odds("tech", learn.features(b, b.length - 1));
+    odds[n.code] = learn.odds("tech", learn.features(b, b.length - 1, mkt));
   }
-  const near = near0.filter((n) => !weak(odds[n.code], baseOf("tech"))).slice(0, 4);
+  const near = near0.filter((n) => !weak(odds[n.code], baseOf("tech"), learn.tight("tech"))).slice(0, 4);
   if (!near.length) return `${head("tech")}\n\nما في أسهم قريبة من إشارة دخول كاملة الحين. أول ما يصير اختراق بسيولة، توصلك إشارة الدخول من مراقبة أمريكا.`;
   const reads = [];
   for (const n of near) {
@@ -321,16 +333,21 @@ async function earn(ms = Date.now(), phase = "post") {
   }
   const view = await write(ANALYST, `شركات أمريكية أعلنت نتائجها ${pre ? "الصبح قبل الافتتاح، وحركتها قبل الافتتاح" : "الليلة، وحركتها بعد الإغلاق"} وآخر خبر:\n${out.map((r) => `${r.code} ${r.name}: ${r.move == null ? "—" : pct(r.move)} · ${r.beat} · ${r.head || ""}`).join("\n")}\n\nبسطرين: أقوى نتيجة وأضعف نتيجة وليش، بالعربي البسيط (رمز السهم بالإنجليزي بس، والباقي عربي، وترجم معنى الأخبار)، بدون ضمانات.`, { maxTokens: 6000 }).catch(() => null);
   const acts = await activities(out.map((r) => r.code));
+  const mkt = await marketMood();
+  const tightNow = learn.tight("earn"), base = baseOf("earn");
   for (const r of out) {
     const { price: _, ...L } = await levels(r.code, r.price);
     Object.assign(r, L);
+    // 🎓 what نورة learned: a kind of setup that went nowhere after the results isn't followed
+    r.odds = await oddsOf("earn", r.code, mkt).catch(() => null);
+    r.weak = weak(r.odds, base, tightNow);
     // with its levels, so the bot follows its targets and stop like the analysts'
-    if (r.price > 0 && L.stop > 0 && L.targets?.length) pick("earn", r.code, { price: r.price, stop: L.stop, t1: L.targets[0], targets: L.targets.slice(0, 3), post: !pre, ...(L.fresh || !(L.lo && L.hi) ? { entry: r.price } : { lo: L.lo, hi: L.hi }) });
+    if (!r.weak && r.price > 0 && L.stop > 0 && L.targets?.length) pick("earn", r.code, { price: r.price, stop: L.stop, t1: L.targets[0], targets: L.targets.slice(0, 3), post: !pre, ...(L.fresh || !(L.lo && L.hi) ? { entry: r.price } : { lo: L.lo, hi: L.hi }) });
   }
   return [
     head("earn"),
     `نتائج ${pre ? "الصبح قبل الافتتاح" : "الليلة بعد الإغلاق"}:`,
-    out.map((r) => stockBlock(r.code, { act: acts[r.code], mine: mine.has(r.code), price: r.price, chg: r.move, lo: r.lo, hi: r.hi, stop: r.stop, targets: r.targets, fresh: r.fresh, note: [r.move == null ? "" : `${r.move >= 0 ? "🟢" : "🔴"} ${pre ? "قبل الافتتاح" : "بعد الإغلاق"} ${pct(r.move)}`, r.beat].filter(Boolean).join(" · ") })).join("\n\n"),
+    out.map((r) => stockBlock(r.code, { act: acts[r.code], mine: mine.has(r.code), price: r.price, chg: r.move, lo: r.lo, hi: r.hi, stop: r.stop, targets: r.targets, fresh: r.fresh, note: [[r.move == null ? "" : `${r.move >= 0 ? "🟢" : "🔴"} ${pre ? "قبل الافتتاح" : "بعد الإغلاق"} ${pct(r.move)}`, r.beat].filter(Boolean).join(" · "), r.weak ? "🎓 هالنوع نجاحه تاريخيًا ضعيف، ما أتابع أهدافه" : oddsLine(r.odds)].filter(Boolean).join("\n   ") })).join("\n\n"),
     view ? `🧠 رأي المحلل:\n${view}` : "",
     pre ? "حركة ما قبل الافتتاح بسيولة خفيفة، والاتجاه الحقيقي يبان بعد الافتتاح بنص ساعة." : "حركة ما بعد الإغلاق بسيولة خفيفة، والاتجاه الحقيقي يبان بكرة بعد الافتتاح.",
   ]
@@ -375,13 +392,15 @@ export function momentumRow(code, b) {
   return { code, price: t.close, chg, rel, buy: Math.round(pos * 100), rsi: Math.round(rsi), entry, stop, targets: [1, 2, 3].map((k) => +(entry + k * r).toFixed(2)), score: rel * (pos + 0.5) };
 }
 
-export function momentumText(rows, acts = {}, { skipped = 0 } = {}) {
+export function momentumText(rows, acts = {}, { skipped = 0, down = false, tight = false } = {}) {
   if (!rows.length) return `${head("momentum")}\n\nما في سهم كبير اخترق أمس بكل الشروط (سيولة 1.5 ضعف، وإغلاق قرب القمة، وفوق متوسط 50 و200 يوم، وRSI بين 50 و72). أحيانًا الأفضل ما تدخل.`;
   return [
     head("momentum"),
     "أقوى اختراقات أمس (من أكبر 300 سهم أمريكي):",
     rows.map((r) => stockBlock(r.code, { act: acts[r.code], price: r.price, chg: r.chg, entry: r.entry, stop: r.stop, targets: r.targets, note: [`📊 سيولة ${n2(r.rel, 1)} ضعف · شراء ${r.buy}% · RSI ${r.rsi}`, oddsLine(r.odds)].filter(Boolean).join("\n   ") })).join("\n\n"),
     skipped > 0 ? `🎓 تجاهلت ${skipped} ${skipped === 1 ? "سهم" : "أسهم"} من نوع إعداد نجاحه تاريخيًا ضعيف.` : "",
+    down ? "📉 السوق العام نازل (S&P تحت متوسط 50 يوم)، فاخترت أقل وأقوى بس." : "",
+    tight ? "🔒 آخر توصياتي ما كانت زينة، فرفعت شرطي: بس الأنواع اللي نجاحها 50% وفوق." : "",
     "الدخول بس لو السعر عدّى قمة أمس بعد الافتتاح، وانتظر أول 15 دقيقة. تحليل، مو توصية.",
   ].filter(Boolean).join("\n\n");
 }
@@ -393,6 +412,7 @@ async function momentum() {
     .slice(0, 300);
   const found = [];
   const series = [];
+  const mkt = await marketMood();
   const q = rows.map((r) => r.ticker);
   await Promise.all(
     Array.from({ length: 6 }, async () => {
@@ -402,7 +422,7 @@ async function momentum() {
         const b = (await getCandles(`US:${c}`, "1D", 460).catch(() => ({ candles: [] }))).candles;
         if (b?.length) series.push(b);
         const r = momentumRow(c, b);
-        if (r) found.push({ ...r, f: learn.features(b, b.length - 1) });
+        if (r) found.push({ ...r, f: learn.features(b, b.length - 1, mkt) });
       }
     }),
   );
@@ -413,15 +433,20 @@ async function momentum() {
     learn.backfill("momentum", series, (b, i) => {
       const r = momentumRow("", b.slice(0, i + 1));
       return r && { entry: r.entry, stop: r.stop, t1: r.targets[0] };
-    }, { at: today });
+    }, { at: today, mkt });
   }
   for (const r of found) r.odds = learn.odds("momentum", r.f);
   const us = await import("./uswatch.js");
   const base = baseOf("momentum");
-  const ranked = found.filter((r) => us.priceOk(r.entry) && !weak(r.odds, base)).sort((a, b) => (b.odds?.rate ?? 0.5) - (a.odds?.rate ?? 0.5) || b.score - a.score);
-  const top = (await sharia.keep(ranked.slice(0, 10), (r) => r.code)).slice(0, 5);
+  const tightNow = learn.tight("momentum");
+  // a falling market or a day of big economic news: fewer picks, the strongest only
+  const down = Object.values(mkt).at(-1) === "down";
+  const news = (await econ.on(today)).length > 0;
+  const many = down || news ? 3 : 5;
+  const ranked = found.filter((r) => us.priceOk(r.entry) && !weak(r.odds, base, tightNow)).sort((a, b) => (b.odds?.rate ?? 0.5) - (a.odds?.rate ?? 0.5) || b.score - a.score);
+  const top = (await sharia.keep(ranked.slice(0, 10), (r) => r.code)).slice(0, many);
   for (const r of top) pick("momentum", r.code, { price: r.entry, stop: r.stop, t1: r.targets[0], targets: r.targets.slice(0, 3), entry: r.entry });
-  return momentumText(top, await activities(top.map((r) => r.code)), { skipped: found.filter((r) => weak(r.odds, base)).length });
+  return momentumText(top, await activities(top.map((r) => r.code)), { skipped: found.filter((r) => weak(r.odds, base, tightNow)).length, down, tight: tightNow });
 }
 
 // ---------- 🔔 متابعة توصيات اليوم: عند الافتتاح وبعد الإغلاق ----------
@@ -734,7 +759,8 @@ async function week(ms = Date.now()) {
   const okW = new Set(await sharia.keep(all0, (c) => c).catch(() => all0));
   for (const x of days) x.list = x.list.filter((r) => okW.has(r.code));
   const all = days.flatMap((x) => x.list.map((r) => r.code));
-  return weekText(days, { tags: Object.fromEntries(all.map((c) => [c, sharia.tag(c)])), acts: await activities(all) });
+  const news = econ.weekLines(await econ.events("next").catch(() => []));
+  return [weekText(days, { tags: Object.fromEntries(all.map((c) => [c, sharia.tag(c)])), acts: await activities(all) }), news].filter(Boolean).join("\n\n");
 }
 
 // ---------- 👩‍💼 الموارد البشرية ----------
@@ -858,6 +884,18 @@ export function kickoffText(ms = Date.now()) {
 const myCodes = (market) => [...new Set([...(market === "us" ? usflow.follow() : []), ...trades.list(market).filter((t) => t.mine).map((t) => t.code)])];
 
 export async function run(name, ms = Date.now()) {
+  const text = await run0(name, ms);
+  // ⚠️ a day of big economic news (the Fed, inflation, jobs): the morning reports say so first
+  if (["tech", "momentum", "insiders", "earnpre"].includes(name) && typeof text === "string") {
+    const line = econ.todayLine(await econ.on(nyDates(ms).today).catch(() => []));
+    if (line) {
+      const i = text.indexOf("\n\n");
+      return i < 0 ? `${text}\n\n${line}` : `${text.slice(0, i)}\n\n${line}${text.slice(i)}`;
+    }
+  }
+  return text;
+}
+async function run0(name, ms) {
   if (name === "risk") return riskText(trades.list());
   if (name === "insiders") return insiders(ms);
   if (name === "tech") return tech();
@@ -870,6 +908,11 @@ export async function run(name, ms = Date.now()) {
   if (name === "hr") return [await hr(), lessonsText()].join("\n\n━━━━━━━━━━\n\n");
   if (name === "score") return scorecard(ms);
   if (name === "week") return week(ms);
+  if (name === "econ") {
+    const now = (await econ.events("this")).filter((e) => e.at > ms - 3600e3);
+    const next = await econ.events("next");
+    return [now.length ? econ.weekLines(now).replace("الأسبوع الجاي", "باقي هالأسبوع") : "🏛️ ما في أخبار اقتصادية كبيرة باقي هالأسبوع.", econ.weekLines(next)].filter(Boolean).join("\n\n");
+  }
   if (name === "lessons") return lessonsText();
   if (name === "intro") return introText();
   if (name === "kickoff") return kickoffText();
@@ -880,7 +923,22 @@ export async function run(name, ms = Date.now()) {
 // a kind of setup that, with 30 or more past cases, reached its first target less than 40% of the time
 // a kind of setup that, with 30 or more past cases, reached its first target less than 40% of the
 // time, or less than the analyst's own average (base): each analyst keeps raising his own bar
-export const weak = (o, base = 0) => !!o && o.n >= 30 && o.rate < Math.max(0.4, base || 0);
+// tight: the analyst is in poor form (learn.tight), so his bar goes up to 50%
+export const weak = (o, base = 0, tight = false) => !!o && o.n >= 30 && o.rate < Math.max(tight ? 0.5 : 0.4, base || 0);
+// the market's mood by day (SPY over or under its 50-day average), once a day
+let mood = { day: null, map: {} };
+async function marketMood() {
+  const today = nyDates().today;
+  if (mood.day === today) return mood.map;
+  const b = (await getCandles("US:SPY", "1D", 500).catch(() => ({ candles: [] }))).candles || [];
+  mood = { day: b.length > 60 ? today : null, map: learn.regime(b) };
+  return mood.map;
+}
+// the learned odds of a stock's setup today, for an analyst
+async function oddsOf(agent, code, mkt) {
+  const b = (await getCandles(`US:${code}`, "1D", 260).catch(() => ({ candles: [] }))).candles || [];
+  return learn.odds(agent, learn.features(b, b.length - 1, mkt));
+}
 const baseOf = (agent) => learn.lessons(agent)?.rate || 0;
 export const oddsLine = (o) => (o ? `🎓 نجاح هالنوع تاريخيًا: ${Math.round(o.rate * 100)}% (من ${o.n} مرة)` : "");
 
@@ -919,6 +977,13 @@ export function scoreText(rows, { today } = {}) {
 
 // What each analyst learned: his success rate, the kinds of setups that work best for him, and
 // the ones he now leaves out.
+// his last 20 resolved picks against his whole record: improving, slipping, or in poor form
+export function formLine(k, all, r = learn.recent(k, 20)) {
+  if (!(r.n >= 5) || all == null) return "";
+  const d = Math.round((r.rate - all) * 100);
+  const trend = d >= 5 ? "📈 يتحسن" : d <= -5 ? "📉 تراجع" : "➖ ثابت";
+  return `   ${trend}: آخر ${r.n} توصية ${Math.round(r.rate * 100)}%${r.n >= 10 && r.rate < 0.4 ? " · 🔒 رفع شرطه لين يرجع مستواه" : ""}`;
+}
 export function lessonsText(ls = Object.fromEntries(AG_SCORED.map((k) => [k, learn.lessons(k)]))) {
   const parts = AG_SCORED.filter((k) => ls[k]?.n).map((k) => {
     const L = ls[k], a = AGENTS[k];
@@ -927,6 +992,7 @@ export function lessonsText(ls = Object.fromEntries(AG_SCORED.map((k) => [k, lea
       `${a.icon} ${a.name} (${a.ar}): نجاحه ${pct(L.rate)} من ${L.n} توصية`,
       L.best.length ? `   ✅ أحسن شي له: ${L.best.map((b) => `${b.label} (${pct(b.rate)})`).join("، ")}` : "",
       L.worst.length ? `   ❌ يتجنب: ${L.worst.map((b) => `${b.label} (${pct(b.rate)})`).join("، ")}` : "",
+      formLine(k, L.rate),
     ].filter(Boolean).join("\n");
   });
   if (!parts.length) return "🎓 الفريق للحين يجمع بيانات. بعد أسبوع توصيات تبين الدروس.";
@@ -939,7 +1005,7 @@ async function scorecard(ms = Date.now()) {
   const picks = st.picks.filter((p) => AG_SCORED.includes(p.agent) && p.day >= from && p.stop > 0 && p.t1 > 0);
   const bars = {};
   for (const c of [...new Set(picks.map((p) => p.code))]) bars[c] = (await getCandles(`US:${c}`, "1D", 260).catch(() => ({ candles: [] }))).candles || [];
-  return scoreText(learn.score(picks, bars, { today }), { today });
+  return scoreText(learn.score(picks, bars, { today, mkt: await marketMood() }), { today });
 }
 
 // ---------- the clock ----------

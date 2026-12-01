@@ -28,8 +28,19 @@ export function rsi(cl, n = 14) {
   return l === 0 ? 100 : 100 - 100 / (1 + g / l);
 }
 
-// the setup at bar i (its close), from bars[0..i]
-export function features(b, i) {
+// The market's mood each day, from SPY's daily bars: "up" when it closed over its 50-day average,
+// "down" under it. { "2026-11-20": "down", ... }. A setup that works in a rising market often
+// fails in a falling one, so each analyst learns them apart.
+export function regime(spy) {
+  const out = {};
+  if (!spy?.length) return out;
+  const cl = spy.map((x) => x.close);
+  for (let i = 50; i < spy.length; i++) out[dayOf(spy[i])] = cl[i] > avg(cl.slice(i - 49, i + 1)) ? "up" : "down";
+  return out;
+}
+
+// the setup at bar i (its close), from bars[0..i]; mkt: the market's mood by day (regime())
+export function features(b, i, mkt = null) {
   if (!b || i < 60 || i >= b.length) return null;
   const t = b[i], p = b[i - 1];
   const cl = b.slice(0, i + 1).map((x) => x.close);
@@ -43,6 +54,7 @@ export function features(b, i) {
     d5: +((t.close / b[i - 5].close - 1) * 100).toFixed(2),
     up50: t.close > ma(50),
     up200: cl.length >= 200 ? t.close > ma(200) : null,
+    mkt: mkt?.[dayOf(t)] || null,
   };
 }
 
@@ -57,6 +69,7 @@ export function buckets(f) {
     `day:${cut(f.chg, [-3, 0, 3, 6], ["<-3", "-3-0", "0-3", "3-6", "6+"])}`,
     `trend:${f.up50 && f.up200 ? "up" : !f.up50 && f.up200 === false ? "down" : "mixed"}`,
     `5d:${cut(f.d5, [-5, 0, 5, 10], ["<-5", "-5-0", "0-5", "5-10", "10+"])}`,
+    ...(f.mkt ? [`mkt:${f.mkt}`] : []),
   ];
 }
 
@@ -114,7 +127,7 @@ export function odds(agent, f, s = st) {
 
 // Learn the momentum setup from history: every day in the bars where the setup (isSetup(b, i))
 // showed, bought over that day's high the next days, first target 1R. Replaces the old history.
-export function backfill(agent, series, isSetup, { days = 5, at = new Date().toISOString().slice(0, 10) } = {}) {
+export function backfill(agent, series, isSetup, { days = 5, at = new Date().toISOString().slice(0, 10), mkt = null } = {}) {
   const tbl = {};
   let cases = 0;
   for (const b of series) {
@@ -123,7 +136,7 @@ export function backfill(agent, series, isSetup, { days = 5, at = new Date().toI
       if (!s) continue;
       const o = outcome(b, i + 1, { entry: s.entry, stop: s.stop, t1: s.t1, days });
       if (o.res === "open" || o.res === "none") continue;
-      add(tbl, buckets(features(b, i)), o.res);
+      add(tbl, buckets(features(b, i, mkt)), o.res);
       cases++;
     }
   }
@@ -136,7 +149,7 @@ export function backfill(agent, series, isSetup, { days = 5, at = new Date().toI
 // Score the picks: each one's result from its day on (a pick made after the close counts from the
 // next day), its setup from the close before. Resolved ones go into the live record once.
 // bars: { CODE: [...] }. Returns the rows for the day's report.
-export function score(picks, bars, { today, days = 5 } = {}) {
+export function score(picks, bars, { today, days = 5, mkt = null } = {}) {
   const rows = [];
   for (const p of picks) {
     const b = bars[p.code];
@@ -154,7 +167,7 @@ export function score(picks, bars, { today, days = 5 } = {}) {
     const key = `${p.agent}|${p.code}|${p.day}`;
     if (["win", "loss", "flat"].includes(o.res) && !st.days[key]) {
       st.days[key] = o.res;
-      add((st.live[p.agent] ||= {}), buckets(features(b, from - 1)), o.res);
+      add((st.live[p.agent] ||= {}), buckets(features(b, from - 1, mkt)), o.res);
     }
   }
   // the record of resolved picks: 120 days
@@ -169,6 +182,17 @@ export function record(agent, s = st) {
   const r = s.live[agent]?.all;
   return r ? { ...r, n: n(r), rate: rate(r) } : { w: 0, l: 0, f: 0, n: 0, rate: null };
 }
+// The agent's form: his last k resolved picks (live), newest first. { w, n, rate }
+export function recent(agent, k = 20, s = st) {
+  const rows = Object.entries(s.days).filter(([key]) => key.startsWith(`${agent}|`)).sort((a, b) => (a[0].split("|")[2] < b[0].split("|")[2] ? 1 : -1)).slice(0, k);
+  const w = rows.filter(([, r]) => r === "win").length;
+  return { w, n: rows.length, rate: rows.length ? w / rows.length : null };
+}
+// In poor form (10 or more of his last 20 resolved, under 40% won) an analyst raises his own bar.
+export const tight = (agent, s = st) => {
+  const r = recent(agent, 20, s);
+  return r.n >= 10 && r.rate < 0.4;
+};
 export const backRecord = (agent, s = st) => {
   const r = s.back[agent]?.all;
   return r ? { ...r, n: n(r), rate: rate(r) } : null;
@@ -181,6 +205,7 @@ const LABEL = {
   close: { low: "إغلاق قرب قاع اليوم", mid: "إغلاق نص النطاق", high: "إغلاق قرب قمة اليوم" },
   day: { "<-3": "يوم نازل أكثر من 3%", "-3-0": "يوم نازل شوي", "0-3": "يوم طالع لين 3%", "3-6": "يوم طالع 3–6%", "6+": "يوم طالع أكثر من 6%" },
   trend: { up: "اتجاه صاعد (فوق متوسط 50 و200)", down: "اتجاه هابط (تحت المتوسطين)", mixed: "اتجاه مختلط" },
+  mkt: { up: "السوق العام صاعد", down: "السوق العام نازل" },
   "5d": { "<-5": "نازل أكثر من 5% بأسبوع", "-5-0": "نازل شوي بأسبوع", "0-5": "طالع لين 5% بأسبوع", "5-10": "طالع 5–10% بأسبوع", "10+": "طالع أكثر من 10% بأسبوع" },
 };
 export const labelOf = (k) => {

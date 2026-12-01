@@ -111,3 +111,30 @@ test("news: only the articles about the company (its code or name), not the gene
   assert.equal(matchOf("A", "Agilent Technologies").test("a deal for a company"), false);
   assert.equal(matchOf("A", "Agilent Technologies").test("Agilent raises its outlook"), true);
 });
+
+test("the market's mood: SPY over its 50-day average is up, under it down; it becomes a bucket", () => {
+  const up = Array.from({ length: 70 }, (_, i) => bar(i, 100 + i, 101 + i, 99 + i, 100 + i));
+  const down = [...up, ...Array.from({ length: 30 }, (_, k) => bar(70 + k, 160 - k * 3, 161 - k * 3, 159 - k * 3, 160 - k * 3))];
+  const m = learn.regime(down);
+  const d = (i) => new Date(day(i) * 1000).toISOString().slice(0, 10);
+  assert.equal(m[d(60)], "up");
+  assert.equal(m[d(99)], "down");
+  const f = learn.features(down, 99, m);
+  assert.equal(f.mkt, "down");
+  assert.ok(learn.buckets(f).includes("mkt:down"));
+  assert.equal(learn.labelOf("mkt:down"), "السوق العام نازل");
+  // without the mood: no bucket
+  assert.ok(!learn.buckets(learn.features(down, 99)).some((k) => k.startsWith("mkt:")));
+});
+
+test("an analyst's form: his last 20 resolved picks; in poor form he raises his bar", () => {
+  const s = { live: {}, back: {}, days: {} };
+  for (let i = 0; i < 12; i++) s.days[`tech|C${i}|2026-11-${String(10 + i).padStart(2, "0")}`] = i < 3 ? "win" : "loss";
+  s.days["momentum|X|2026-11-10"] = "win";
+  const r = learn.recent("tech", 20, s);
+  assert.equal(r.n, 12);
+  assert.equal(r.w, 3);
+  assert.equal(learn.tight("tech", s), true);
+  assert.equal(learn.tight("momentum", s), false); // too few to judge
+  assert.equal(learn.recent("tech", 5, s).n, 5);
+});
