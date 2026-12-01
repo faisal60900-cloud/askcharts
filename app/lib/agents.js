@@ -909,8 +909,9 @@ async function run0(name, ms) {
   if (name === "hr") return [await hr(), lessonsText()].join("\n\n━━━━━━━━━━\n\n");
   if (name === "score") return scorecard(ms);
   if (name === "week") return week(ms);
-  if (name === "ad") return hiring.adText(st.bar || 0.9);
+  if (name === "ad") return hiring.adText(st.bar || 0.7);
   if (name === "hire") return hire();
+  if (name === "foreign") return foreign();
   if (name === "econ") {
     const now = (await econ.events("this")).filter((e) => e.at > ms - 3600e3);
     const next = await econ.events("next");
@@ -932,20 +933,67 @@ async function universe(limit = 460) {
   const q = rows.map((r) => r.ticker);
   await Promise.all(Array.from({ length: 6 }, async () => {
     while (q.length) {
-      const b = (await getCandles(`US:${q.shift()}`, "1D", limit).catch(() => ({ candles: [] }))).candles;
-      if (b?.length > 250) series.push(b);
+      const code = q.shift();
+      const b = (await getCandles(`US:${code}`, "1D", limit).catch(() => ({ candles: [] }))).candles;
+      if (b?.length > 250) series.push(Object.assign(b, { code }));
     }
   }));
   return series;
 }
 async function hire() {
-  const bar = st.bar || 0.9;
+  const bar = st.bar || 0.7;
   const series = await universe();
-  const results = hiring.APPLICANTS.map((a) => ({ a, r: hiring.exam(a, series) }));
-  st.exams = { at: nyDates().today, bar, stocks: series.length, rows: results.map(({ a, r }) => ({ id: a.id, name: a.name, ...r })) };
-  st.hired = results.filter((x) => hiring.passes(x.r, bar)).map((x) => x.a.id);
+  const mood = await marketMood();
+  const results = hiring.APPLICANTS.map((a) => {
+    const iv = hiring.interview(a, series, { mood });
+    return { a, p: iv.p, r: { ...iv.r, train: iv.train } };
+  });
+  st.exams = { at: nyDates().today, bar, stocks: series.length, rows: results.map(({ a, p, r }) => ({ id: a.id, name: a.name, p, ...r })) };
+  st.hired = results.filter((x) => hiring.passes(x.r, bar)).map((x) => ({ id: x.a.id, p: x.p, rate: x.r.rate, n: x.r.n, at: st.exams.at }));
   save();
-  return `${hiring.resultsText(results, bar)}\n\n(${series.length} سهم، آخر سنة)`;
+  hiredIntoTeam();
+  return `${hiring.resultsText(results, bar)}\n\n(${series.length} سهم، آخر سنة)${st.hired.length ? "\n\nالموظفين الجدد يرسلون توصياتهم كل يوم قبل الافتتاح (5:25 العصر بتوقيت الكويت)، وتنحسب نتايجهم مع الفريق." : ""}`;
+}
+// the hired ones join the team (their office, their record, the scorecard)
+function hiredIntoTeam() {
+  for (const h of st.hired || []) {
+    const a = hiring.APPLICANTS.find((x) => x.id === h.id);
+    if (!a) continue;
+    AGENTS[a.id] = { icon: a.flag, name: a.name, ar: `محلل أجنبي · ${a.style}`, when: "قبل الافتتاح (5:25 العصر)", job: a.about };
+    if (!(a.id in st.on)) st.on[a.id] = true;
+    if (!AG_SCORED.includes(a.id)) AG_SCORED.push(a.id);
+  }
+}
+// 🌍 the foreign analysts' picks today: each hired style on the 300 biggest stocks, with the
+// settings he passed his exam with; $1–$200 and Sharia-compliant only; his best five
+async function foreign() {
+  const hired = (st.hired || []).filter((h) => st.on[h.id] !== false);
+  if (!hired.length) return "";
+  const us = await import("./uswatch.js");
+  const series = await universe(260);
+  const mood = await marketMood();
+  const parts = [];
+  for (const h of hired) {
+    const a = hiring.APPLICANTS.find((x) => x.id === h.id);
+    if (!a) continue;
+    const found = [];
+    for (const b of series) {
+      const cl = b.map((x) => x.close), i = b.length - 1;
+      const sx = hiring.setupAt(a, b, i, cl, h.p, mood);
+      if (!sx) continue;
+      const code = b.code;
+      const entry = sx.entry ?? cl[i];
+      if (code && us.priceOk(entry)) found.push({ code, ...sx, price: cl[i], chg: (cl[i] / cl[i - 1] - 1) * 100 });
+    }
+    const top = (await sharia.keep(found.slice(0, 15), (r) => r.code)).slice(0, 5);
+    const acts = await activities(top.map((r) => r.code));
+    for (const r of top) pick(a.id, r.code, { price: r.price, stop: r.stop, t1: r.t1, targets: [r.t1], ...(r.entry ? { entry: r.entry } : {}) });
+    parts.push([
+      `${a.flag} ${a.name} · ${a.style}\nتقريرك الخاص${halal()}\n📋 نجح في اختباره ${Math.round(h.rate * 100)}% من ${h.n} توصية`,
+      top.length ? top.map((r) => stockBlock(r.code, { act: acts[r.code], price: r.price, chg: r.chg, entry: r.entry, stop: r.stop, targets: [r.t1], note: r.entry ? "" : "🟢 الدخول: على الافتتاح" })).join("\n\n") : "اليوم ما في سهم ينطبق عليه أسلوبي. ما أدخل إلا لما تكتمل الشروط.",
+    ].join("\n\n"));
+  }
+  return [...parts, "الهدف والوقف من أسلوب المحلل اللي نجح فيه بالاختبار. تحليل، مو توصية، والقرار لك."].join("\n\n━━━━━━━━━━\n\n");
 }
 
 // ---------- 🎓 the learned odds, and the day's scorecard ----------
@@ -972,6 +1020,7 @@ const baseOf = (agent) => learn.lessons(agent)?.rate || 0;
 export const oddsLine = (o) => (o ? `🎓 نجاح هالنوع تاريخيًا: ${Math.round(o.rate * 100)}% (من ${o.n} مرة)` : "");
 
 const AG_SCORED = ["tech", "momentum", "insiders", "earn"];
+hiredIntoTeam();
 // The day's report: each analyst's picks of the last 5 business days, how many reached the first
 // target, hit the stop, did neither, are still running, or never triggered; today's hits; and the
 // learned record. rows: from learn.score.
@@ -1055,6 +1104,7 @@ export function due(ms = Date.now(), sent = st.sent) {
   if (nyWork && win(nyMin, 8 * 60 + 30) && !sent[`insiders|${nyDay}`]) out.push(["insiders", nyDay]);
   if (nyWork && win(nyMin, 9 * 60 + 5) && !sent[`tech|${nyDay}`]) out.push(["tech", nyDay]);
   if (nyWork && win(nyMin, 9 * 60 + 15) && !sent[`momentum|${nyDay}`]) out.push(["momentum", nyDay]);
+  if (nyWork && st.hired?.length && win(nyMin, 9 * 60 + 25) && !sent[`foreign|${nyDay}`]) out.push(["foreign", nyDay]);
   if (nyWork && win(nyMin, 8 * 60 + 45) && !sent[`earnpre|${nyDay}`]) out.push(["earnpre", nyDay]);
   if (nyWork && win(nyMin, 10 * 60) && !sent[`open|${nyDay}`]) out.push(["open", nyDay]);
   if (nyWork && win(nyMin, 16 * 60 + 5) && !sent[`close|${nyDay}`]) out.push(["close", nyDay]);

@@ -27,74 +27,93 @@ const volRel = (b, i) => {
 };
 const r2 = (v) => +v.toFixed(2);
 
-// Each style: setup(b, i) at the close of bar i → { entry (a price to break the next days, or
-// null: bought at the next open), stop, t1 } or null. The levels are the style's own, untuned.
+// Each style: setup(b, i, cl, p) at the close of bar i → { entry (a price to break the next days,
+// or null: bought at the next open), stop, t1 } or null. p: the style's settings, which the
+// applicant picks himself on the first half of the year (grid), before he's examined on the second.
+const tgtStop = (cl, i, a, p) => ({ entry: null, stop: r2(cl[i] - p.stop * a), t1: r2(cl[i] + p.tgt * a) });
+const rr = (entry, stop, p) => ({ entry, stop, t1: r2(entry + p.rr * (entry - stop)) });
 export const APPLICANTS = [
   {
     id: "larry", name: "لاري", flag: "🇺🇸", style: "الارتداد السريع (RSI 2)",
     about: "يشتري السهم الصاعد على المدى الطويل لما ينزل بقوة يومين، ويبيع أول ارتداد",
-    setup(b, i, cl) {
+    grid: { rsi: [10, 5], tgt: [0.5, 0.75, 1], stop: [2, 3], mkt: ["any", "up"] },
+    setup(b, i, cl, p) {
       const m200 = ma(cl, i, 200), a = atr(b, i);
-      if (!m200 || !a || cl[i] <= m200 || rsiAt(cl, i, 2) >= 10) return null;
-      return { entry: null, stop: r2(cl[i] - 2 * a), t1: r2(cl[i] + a) };
+      if (!m200 || !a || cl[i] <= m200 || rsiAt(cl, i, 2) >= p.rsi) return null;
+      return tgtStop(cl, i, a, p);
     },
   },
   {
     id: "james", name: "جيمس", flag: "🇬🇧", style: "الشراء على التصحيح في الاتجاه الصاعد",
     about: "ينتظر السهم الصاعد يرجع لمتوسط 20 يوم، ويدخل أول ما يرتد منه",
-    setup(b, i, cl) {
+    grid: { rr: [0.5, 1], rsiMax: [60, 50], mkt: ["any", "up"] },
+    setup(b, i, cl, p) {
       const m20 = ma(cl, i, 20), m50 = ma(cl, i, 50), m200 = ma(cl, i, 200), a = atr(b, i);
       if (!m200 || !a || !(m20 > m50 && m50 > m200) || b[i].low > m20 * 1.01 || cl[i] < m20) return null;
       const r = rsiAt(cl, i, 14);
-      if (r < 40 || r > 60) return null;
-      const entry = r2(b[i].high * 1.002), stop = r2(Math.min(b[i].low, m20) - 0.5 * a);
-      return { entry, stop, t1: r2(entry + (entry - stop)) };
+      if (r < 40 || r > p.rsiMax) return null;
+      const entry = r2(b[i].high * 1.002);
+      return rr(entry, r2(Math.min(b[i].low, m20) - 0.5 * a), p);
     },
   },
   {
     id: "mark", name: "مارك", flag: "🇺🇸", style: "اختراق بعد هدوء السعر (VCP)",
     about: "يدوّر على سهم صاعد يتحرك بنطاق ضيق أسبوعين، ويدخل أول ما يخترقه بسيولة",
-    setup(b, i, cl) {
+    grid: { rr: [0.5, 1], mkt: ["any", "up"] },
+    setup(b, i, cl, p) {
       const m50 = ma(cl, i, 50), m200 = ma(cl, i, 200);
       if (!m200 || !(cl[i] > m50 && m50 > m200)) return null;
       const box = b.slice(i - 10, i);
       const hi = Math.max(...box.map((x) => x.high)), lo = Math.min(...box.map((x) => x.low));
       if ((hi - lo) / hi > 0.08 || cl[i] <= hi || volRel(b, i) < 1.3) return null;
-      const entry = r2(b[i].high * 1.002), stop = r2(Math.max(lo, entry * 0.92));
-      return { entry, stop, t1: r2(entry + (entry - stop)) };
+      const entry = r2(b[i].high * 1.002);
+      return rr(entry, r2(Math.max(lo, entry * 0.92)), p);
     },
   },
   {
     id: "hans", name: "هانز", flag: "🇩🇪", style: "الفجوة الصاعدة بسيولة (Gap & Go)",
     about: "يدخل السهم اللي يفتح بفجوة فوق قمة أمس ويكمل صعود بسيولة ضعفين",
-    setup(b, i, cl) {
+    grid: { rr: [0.5, 1], mkt: ["any", "up"] },
+    setup(b, i, cl, p) {
       const m50 = ma(cl, i, 50);
       if (!m50 || b[i].open < b[i - 1].high * 1.02 || cl[i] <= b[i].open || volRel(b, i) < 2 || cl[i] < m50) return null;
-      const entry = r2(b[i].high * 1.002), stop = r2(Math.max(b[i].low, entry * 0.92));
-      return { entry, stop, t1: r2(entry + (entry - stop)) };
+      const entry = r2(b[i].high * 1.002);
+      return rr(entry, r2(Math.max(b[i].low, entry * 0.92)), p);
     },
   },
   {
     id: "oliver", name: "أوليفر", flag: "🇦🇺", style: "ثلاث أيام نزول متتالية",
     about: "يشتري السهم الصاعد على المدى الطويل بعد 3 أيام نزول ورا بعض",
-    setup(b, i, cl) {
+    grid: { tgt: [0.5, 0.75, 1], stop: [2, 3], mkt: ["any", "up"] },
+    setup(b, i, cl, p) {
       const m200 = ma(cl, i, 200), a = atr(b, i);
       if (!m200 || !a || cl[i] <= m200 || !(cl[i] < cl[i - 1] && cl[i - 1] < cl[i - 2] && cl[i - 2] < cl[i - 3])) return null;
-      return { entry: null, stop: r2(cl[i] - 2 * a), t1: r2(cl[i] + a) };
+      return tgtStop(cl, i, a, p);
     },
   },
   {
     id: "chen", name: "تشن", flag: "🇸🇬", style: "اختراق قمة السنة",
     about: "يدخل السهم اللي يسجل أعلى سعر له في سنة بسيولة قوية",
-    setup(b, i, cl) {
+    grid: { tgt: [1, 2], stop: [2, 3], mkt: ["any", "up"] },
+    setup(b, i, cl, p) {
       const a = atr(b, i);
       if (!a || i < 251) return null;
       const hi = Math.max(...b.slice(i - 250, i).map((x) => x.high));
       if (cl[i] <= hi || volRel(b, i) < 1.5) return null;
-      return { entry: null, stop: r2(cl[i] - 2 * a), t1: r2(cl[i] + 2 * a) };
+      return tgtStop(cl, i, a, p);
     },
   },
 ];
+// every combination of a style's settings
+export function combos(grid = {}) {
+  return Object.entries(grid).reduce((all, [k, vals]) => all.flatMap((c) => vals.map((v) => ({ ...c, [k]: v }))), [{}]);
+}
+const dayOf = (x) => new Date(x.time * 1000).toISOString().slice(0, 10);
+// the style's setup on bar i with its settings, the market's mood too (mkt "up": only when SPY is over its 50-day average)
+export function setupAt(app, b, i, cl, p = {}, mood = {}) {
+  if (p.mkt === "up" && mood[dayOf(b[i])] !== "up") return null;
+  return app.setup(b, i, cl, p);
+}
 
 // From bar `from` on: "win", "loss" (stop first, or both in one bar), "flat", or "none" (never
 // triggered); with the result in R (the risk: entry − stop) for the money test.
@@ -119,13 +138,16 @@ export function trial(b, from, { entry, stop, t1 }, days = 5) {
   return { res: "flat", r: (b[end].close - px) / (px - stop) };
 }
 
-// An applicant's year: every setup on every stock, the next trading days. { n, w, l, f, rate, avgR }
-export function exam(app, series, { days = 5, from = 200 } = {}) {
+// An applicant's record: every setup on every stock between two dates (New York days, the
+// setup's day), the next trading days. { n, w, l, f, rate, avgR }
+export function exam(app, series, { days = 5, from = 200, p = {}, mood = {}, fromDay = "", toDay = "9999" } = {}) {
   let w = 0, l = 0, f = 0, sumR = 0;
   for (const b of series) {
     const cl = b.map((x) => x.close);
     for (let i = Math.max(from, 21); i < b.length - 1; i++) {
-      const s = app.setup(b, i, cl);
+      const d = dayOf(b[i]);
+      if (d < fromDay || d > toDay) continue;
+      const s = setupAt(app, b, i, cl, p, mood);
       if (!s || !(s.stop > 0) || !(s.t1 > 0)) continue;
       const t = trial(b, i + 1, s, days);
       if (!t || t.res === "none") continue;
@@ -137,27 +159,44 @@ export function exam(app, series, { days = 5, from = 200 } = {}) {
   return { n, w, l, f, rate: n ? w / n : null, avgR: n ? sumR / n : null };
 }
 
-// hired: the bar (90%) on 30 cases or more, and making money (avgR > 0)
-export const passes = (r, bar = 0.9) => r.n >= 30 && r.rate >= bar && r.avgR > 0;
+// The interview: the applicant tunes his settings on the first half of the year (the best rate
+// that makes money, 30 cases or more), then he's examined on the second half, which he hasn't seen.
+// { p, train, r (the exam) }
+export function interview(app, series, { mood = {}, from = 200 } = {}) {
+  const days = [...new Set(series.flatMap((b) => b.slice(from).map(dayOf)))].sort();
+  const split = days[Math.floor(days.length / 2)] || "";
+  const before = (d) => new Date(Date.parse(`${d}T12:00:00Z`) - 86400e3).toISOString().slice(0, 10);
+  let best = null;
+  for (const p of combos(app.grid)) {
+    const t = exam(app, series, { p, mood, from, toDay: split ? before(split) : "9999" });
+    const score = (x) => (x.n >= 30 && x.avgR > 0 ? 1 : 0) * 10 + (x.rate ?? 0);
+    if (!best || score(t) > score(best.train)) best = { p, train: t };
+  }
+  const r = exam(app, series, { p: best.p, mood, from, fromDay: split });
+  return { ...best, r, split };
+}
 
-export function adText(bar = 0.9) {
+// hired: the bar (70%) on 30 cases or more, and making money (avgR > 0)
+export const passes = (r, bar = 0.7) => r.n >= 30 && r.rate >= bar && r.avgR > 0;
+
+export function adText(bar = 0.7) {
   return [
     "📢 إعلان توظيف: محللين أجانب",
     "فريق فيصل للأسهم الأمريكية يفتح باب التوظيف لمحللين من برا الكويت.",
     `✅ شرط القبول: نسبة نجاح توصياتك ${Math.round(bar * 100)}% وفوق (الهدف الأول قبل الوقف خلال 5 أيام)، على 30 توصية بالأقل، وأسلوبك يطلع رابح بالمجموع.`,
-    "🧪 الاختبار: أسلوبك يتجرب على أكبر 300 سهم أمريكي لآخر سنة كاملة. الأرقام تحكم، مو الكلام.",
+    "🧪 الاختبار: تضبط أسلوبك (الهدف والوقف ومتى تدخل) على أول نص سنة من أكبر 300 سهم أمريكي، وبعدها تنختبر على النص الثاني اللي ما شفته. الأرقام تحكم، مو الكلام.",
     `👥 المتقدمين:\n${APPLICANTS.map((a) => `${a.flag} ${a.name}: ${a.style}\n   ${a.about}`).join("\n")}`,
   ].join("\n\n");
 }
 
-export function resultsText(results, bar = 0.9) {
+export function resultsText(results, bar = 0.7) {
   const rows = [...results].sort((a, b) => (b.r.rate ?? 0) - (a.r.rate ?? 0));
   const pct = (x) => `${Math.round(x * 100)}%`;
   const hired = rows.filter((x) => passes(x.r, bar));
   return [
     "👩‍💼 مريم · نتائج مقابلات التوظيف",
-    rows.map(({ a, r }) => `${passes(r, bar) ? "✅" : "❌"} ${a.flag} ${a.name} (${a.style})\n   نجاح ${r.rate == null ? "—" : pct(r.rate)} من ${r.n} توصية (${r.w} هدف، ${r.l} وقف، ${r.f} بدون نتيجة)\n   بالمجموع: ${r.avgR == null ? "—" : `${r.avgR >= 0 ? "رابح" : "خسران"} ${r.avgR >= 0 ? "+" : ""}${r.avgR.toFixed(2)} من المخاطرة بكل صفقة`}`).join("\n\n"),
+    rows.map(({ a, r }) => `${passes(r, bar) ? "✅" : "❌"} ${a.flag} ${a.name} (${a.style})\n   نجاح ${r.rate == null ? "—" : pct(r.rate)} من ${r.n} توصية (${r.w} هدف، ${r.l} وقف، ${r.f} بدون نتيجة)\n   ${r.train ? `(ضبط أسلوبه على النص الأول: ${Math.round((r.train.rate ?? 0) * 100)}%، والاختبار على النص الثاني) · ` : ""}بالمجموع: ${r.avgR == null ? "—" : `${r.avgR >= 0 ? "رابح" : "خسران"} ${r.avgR >= 0 ? "+" : ""}${r.avgR.toFixed(2)} من المخاطرة بكل صفقة`}`).join("\n\n"),
     hired.length ? `🎉 انقبل: ${hired.map((x) => x.a.name).join("، ")}` : `ولا واحد وصل ${pct(bar)}، فما توظف أحد. ${rows[0]?.r.rate != null ? `أعلى واحد ${rows[0].a.name} بـ ${pct(rows[0].r.rate)}.` : ""}`,
-    "الاختبار على سنة كاملة من الأسعار الحقيقية. النتايج الماضية ما تضمن الجاية.",
+    "الاختبار على أسعار حقيقية ما شافها المتقدم وهو يضبط أسلوبه. النتايج الماضية ما تضمن الجاية.",
   ].join("\n\n");
 }
