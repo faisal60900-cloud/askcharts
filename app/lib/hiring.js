@@ -103,6 +103,134 @@ export const APPLICANTS = [
       return tgtStop(cl, i, a, p);
     },
   },
+  // ---- more applicants, from around the world ----
+  {
+    id: "kenji", name: "كينجي", flag: "🇯🇵", style: "سحابة إيشيموكو",
+    about: "يدخل لما خط التحويل يقطع خط الأساس لفوق والسعر فوق السحابة",
+    grid: { tgt: [0.5, 1, 1.5], stop: [1.5, 2, 3], mkt: ["any", "up"] },
+    setup(b, i, cl, p) {
+      const a = atr(b, i);
+      if (!a || i < 80) return null;
+      const mid = (n, k = i) => (Math.max(...b.slice(k - n + 1, k + 1).map((x) => x.high)) + Math.min(...b.slice(k - n + 1, k + 1).map((x) => x.low))) / 2;
+      const ten = mid(9), kij = mid(26), ten0 = mid(9, i - 1), kij0 = mid(26, i - 1);
+      const spanA = (mid(9, i - 26) + mid(26, i - 26)) / 2, spanB = mid(52, i - 26);
+      if (!(ten > kij && ten0 <= kij0 && cl[i] > Math.max(spanA, spanB))) return null;
+      return tgtStop(cl, i, a, p);
+    },
+  },
+  {
+    id: "rahul", name: "راهول", flag: "🇮🇳", style: "قاع بولينجر في الاتجاه الصاعد",
+    about: "يشتري السهم الصاعد لما يسكّر تحت الحد السفلي لبولينجر، ويبيع على الرجوع للوسط",
+    grid: { tgt: [0.5, 1, 1.5], stop: [2, 3], mkt: ["any", "up"] },
+    setup(b, i, cl, p) {
+      const m200 = ma(cl, i, 200), m20 = ma(cl, i, 20), a = atr(b, i);
+      if (!m200 || !a || cl[i] <= m200) return null;
+      const sd = Math.sqrt(avg(cl.slice(i - 19, i + 1).map((v) => (v - m20) ** 2)));
+      if (cl[i] >= m20 - 2 * sd) return null;
+      return tgtStop(cl, i, a, p);
+    },
+  },
+  {
+    id: "pierre", name: "بيير", flag: "🇫🇷", style: "تقاطع الماكد فوق الصفر",
+    about: "يدخل لما الماكد يقطع خط الإشارة لفوق وهو فوق الصفر، والسهم صاعد",
+    grid: { tgt: [0.5, 1, 1.5], stop: [1.5, 2, 3], mkt: ["any", "up"] },
+    setup(b, i, cl, p) {
+      const a = atr(b, i), m200 = ma(cl, i, 200);
+      if (!a || !m200 || cl[i] <= m200 || i < 60) return null;
+      const ema = (arr, n) => arr.reduce((e, v, k) => (k ? e + (2 / (n + 1)) * (v - e) : v), 0);
+      const macdAt = (k) => ema(cl.slice(k - 59, k + 1), 12) - ema(cl.slice(k - 59, k + 1), 26);
+      const m = [];
+      for (let k = i - 9; k <= i; k++) m.push(macdAt(k));
+      const sig = ema(m, 9), sig0 = ema(m.slice(0, -1), 9);
+      if (!(m.at(-1) > 0 && m.at(-1) > sig && m.at(-2) <= sig0)) return null;
+      return tgtStop(cl, i, a, p);
+    },
+  },
+  {
+    id: "carlos", name: "كارلوس", flag: "🇧🇷", style: "أضيق يوم في أسبوع (NR7)",
+    about: "يدوّر على أضيق يوم من 7 أيام في سهم صاعد، ويدخل أول ما يكسر قمته",
+    grid: { rr: [0.5, 1, 1.5], mkt: ["any", "up"] },
+    setup(b, i, cl, p) {
+      const m50 = ma(cl, i, 50), m200 = ma(cl, i, 200);
+      if (!m200 || !(cl[i] > m50 && m50 > m200)) return null;
+      const rng = (x) => x.high - x.low;
+      if (b.slice(i - 6, i).some((x) => rng(x) <= rng(b[i]))) return null;
+      const entry = r2(b[i].high * 1.001);
+      return rr(entry, r2(b[i].low * 0.999), p);
+    },
+  },
+  {
+    id: "minjun", name: "مين-جون", flag: "🇰🇷", style: "شمعة المطرقة على الدعم",
+    about: "يشتري لما تطلع شمعة مطرقة على متوسط 50 يوم في سهم صاعد",
+    grid: { rr: [0.5, 1, 1.5], mkt: ["any", "up"] },
+    setup(b, i, cl, p) {
+      const m50 = ma(cl, i, 50), m200 = ma(cl, i, 200), x = b[i];
+      if (!m200 || m50 <= m200 || x.low > m50 * 1.01 || cl[i] < m50) return null;
+      const body = Math.abs(x.close - x.open), low = Math.min(x.open, x.close) - x.low, up = x.high - Math.max(x.open, x.close);
+      if (!(low >= 2 * body && up <= body && x.high > x.low)) return null;
+      const entry = r2(x.high * 1.001);
+      return rr(entry, r2(x.low * 0.999), p);
+    },
+  },
+  {
+    id: "liam", name: "ليام", flag: "🇨🇦", style: "الانعكاس بعد فجوة نازلة",
+    about: "يشتري السهم اللي يفتح تحت قاع أمس ويسكّر فوق إغلاق أمس",
+    grid: { tgt: [0.5, 1, 1.5], stop: [1.5, 2, 3], mkt: ["any", "up"] },
+    setup(b, i, cl, p) {
+      const a = atr(b, i), m200 = ma(cl, i, 200);
+      if (!a || !m200 || cl[i] <= m200 || b[i].open >= b[i - 1].low || cl[i] <= cl[i - 1]) return null;
+      return tgtStop(cl, i, a, p);
+    },
+  },
+  {
+    id: "marco", name: "ماركو", flag: "🇮🇹", style: "ويليامز %R تشبع بيع",
+    about: "يشتري السهم الصاعد لما مؤشر ويليامز يوصل تشبع بيع ويرجع",
+    grid: { tgt: [0.5, 1, 1.5], stop: [2, 3], mkt: ["any", "up"] },
+    setup(b, i, cl, p) {
+      const a = atr(b, i), m200 = ma(cl, i, 200);
+      if (!a || !m200 || cl[i] <= m200) return null;
+      const w = (k) => {
+        const s = b.slice(k - 13, k + 1), hi = Math.max(...s.map((x) => x.high)), lo = Math.min(...s.map((x) => x.low));
+        return hi > lo ? ((hi - cl[k]) / (hi - lo)) * -100 : -50;
+      };
+      if (!(w(i - 1) < -90 && w(i) > -80)) return null;
+      return tgtStop(cl, i, a, p);
+    },
+  },
+  {
+    id: "diego", name: "دييغو", flag: "🇲🇽", style: "أول تصحيح بعد اختراق",
+    about: "يدوّر على سهم اخترق قمة 20 يوم قبل أيام، ويشتري أول تصحيح بيومين",
+    grid: { rr: [0.5, 1, 1.5], mkt: ["any", "up"] },
+    setup(b, i, cl, p) {
+      const m50 = ma(cl, i, 50);
+      if (!m50 || cl[i] < m50 || i < 30) return null;
+      const broke = [3, 4, 5, 6].some((k) => cl[i - k] > Math.max(...b.slice(i - k - 20, i - k).map((x) => x.high)));
+      if (!broke || !(cl[i] < cl[i - 1] && cl[i - 1] < cl[i - 2])) return null;
+      const entry = r2(b[i].high * 1.001);
+      return rr(entry, r2(Math.min(b[i].low, b[i - 1].low) * 0.995), p);
+    },
+  },
+  {
+    id: "ahmed", name: "أحمد", flag: "🇪🇬", style: "الزخم الأسبوعي القوي",
+    about: "يختار السهم اللي طلع أكثر من 8% بأسبوع وسيولته قوية، ويدخل على كسر قمة أمس",
+    grid: { rr: [0.5, 1, 1.5], mkt: ["any", "up"] },
+    setup(b, i, cl, p) {
+      const m50 = ma(cl, i, 50);
+      if (!m50 || cl[i] < m50 || cl[i] / cl[i - 5] < 1.08 || volRel(b, i) < 1.2 || rsiAt(cl, i, 14) > 75) return null;
+      const entry = r2(b[i].high * 1.001);
+      return rr(entry, r2(Math.max(b[i].low, entry * 0.93)), p);
+    },
+  },
+  {
+    id: "lars", name: "لارس", flag: "🇸🇪", style: "الارتداد من متوسط 200 يوم",
+    about: "يشتري السهم لما ينزل يلمس متوسط 200 يوم ويرتد منه",
+    grid: { tgt: [0.5, 1, 1.5], stop: [1.5, 2, 3], mkt: ["any", "up"] },
+    setup(b, i, cl, p) {
+      const a = atr(b, i), m200 = ma(cl, i, 200), m50 = ma(cl, i, 50);
+      if (!a || !m200 || m50 <= m200 || b[i].low > m200 * 1.005 || cl[i] < m200) return null;
+      return tgtStop(cl, i, a, p);
+    },
+  },
 ];
 // every combination of a style's settings
 export function combos(grid = {}) {
@@ -162,7 +290,7 @@ export function exam(app, series, { days = 5, from = 200, p = {}, mood = {}, fro
 // The interview: the applicant tunes his settings on the first half of the year (the most money
 // with a rate over the bar, 30 cases or more), then he's examined on the second half, which he hasn't seen.
 // { p, train, r (the exam) }
-export function interview(app, series, { mood = {}, from = 200, bar = 0.5 } = {}) {
+export function interview(app, series, { mood = {}, from = 200, bar = 0.6 } = {}) {
   const days = [...new Set(series.flatMap((b) => b.slice(from).map(dayOf)))].sort();
   const split = days[Math.floor(days.length / 2)] || "";
   const before = (d) => new Date(Date.parse(`${d}T12:00:00Z`) - 86400e3).toISOString().slice(0, 10);
@@ -177,20 +305,20 @@ export function interview(app, series, { mood = {}, from = 200, bar = 0.5 } = {}
   return { ...best, r, split };
 }
 
-// hired: the bar (50%) on 30 cases or more, and making money (avgR > 0)
-export const passes = (r, bar = 0.5) => r.n >= 30 && r.rate >= bar && r.avgR > 0;
+// hired: the bar (60%) on 30 cases or more, and making money (avgR > 0)
+export const passes = (r, bar = 0.6) => r.n >= 30 && r.rate >= bar && r.avgR > 0;
 
-export function adText(bar = 0.5) {
+export function adText(bar = 0.6) {
   return [
     "📢 إعلان توظيف: محللين أجانب",
-    "فريق فيصل للأسهم الأمريكية يفتح باب التوظيف لمحللين من برا الكويت.",
+    "فريق فيصل للأسهم الأمريكية يفتح باب التوظيف لمحللين من كل دول العالم. المقابلات كل يوم عمل.",
     `✅ شرط القبول: نسبة نجاح توصياتك ${Math.round(bar * 100)}% وفوق (الهدف الأول قبل الوقف خلال 5 أيام)، على 30 توصية بالأقل، وأسلوبك يطلع رابح بالمجموع (ربحك أكبر من خسارتك).`,
     "🧪 الاختبار: تضبط أسلوبك (الهدف والوقف ومتى تدخل) على أول نص سنة من أكبر 300 سهم أمريكي، وبعدها تنختبر على النص الثاني اللي ما شفته. الأرقام تحكم، مو الكلام.",
     `👥 المتقدمين:\n${APPLICANTS.map((a) => `${a.flag} ${a.name}: ${a.style}\n   ${a.about}`).join("\n")}`,
   ].join("\n\n");
 }
 
-export function resultsText(results, bar = 0.5) {
+export function resultsText(results, bar = 0.6) {
   const rows = [...results].sort((a, b) => (b.r.rate ?? 0) - (a.r.rate ?? 0));
   const pct = (x) => `${Math.round(x * 100)}%`;
   const hired = rows.filter((x) => passes(x.r, bar));

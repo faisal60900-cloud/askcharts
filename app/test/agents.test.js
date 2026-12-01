@@ -67,7 +67,7 @@ test("the clock: each agent once a day at its time, US weekdays and Kuwaiti work
   assert.deepEqual(due(fri, { "insiders|2026-11-06": 1 }), []);
   // 9:10 New York: the technical analyst
   assert.deepEqual(due(Date.UTC(2026, 10, 6, 14, 10), {}).map((x) => x[0]), ["tech"]);
-  assert.deepEqual(due(Date.UTC(2026, 10, 6, 14, 20), {}).map((x) => x[0]), ["tech", "momentum"]);
+  assert.deepEqual(due(Date.UTC(2026, 10, 6, 14, 20), {}).map((x) => x[0]), ["tech", "momentum", "hireDaily"]);
   // 16:15 and 16:50 New York: risk, then results
   assert.deepEqual(due(Date.UTC(2026, 10, 6, 21, 15), {}).map((x) => x[0]), ["close", "risk"]);
   // 8:50 New York: نورة on the morning's results; 10:05: the picks after the open

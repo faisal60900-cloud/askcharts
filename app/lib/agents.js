@@ -407,26 +407,14 @@ export function momentumText(rows, acts = {}, { skipped = 0, down = false, tight
 }
 
 async function momentum() {
-  const rows = (await nasdaqScreener("stocks"))
-    .filter((r) => r.price >= 5 && r.marketCap >= 5e9 && /^[A-Z]{1,5}$/.test(r.ticker))
-    .sort((a, b) => b.price * b.volume - a.price * a.volume)
-    .slice(0, 300);
   const found = [];
-  const series = [];
   const mkt = await marketMood();
-  const q = rows.map((r) => r.ticker);
-  await Promise.all(
-    Array.from({ length: 6 }, async () => {
-      while (q.length) {
-        const c = q.shift();
-        // 460 days: the setup needs 200, so a year of history to learn from
-        const b = (await getCandles(`US:${c}`, "1D", 460).catch(() => ({ candles: [] }))).candles;
-        if (b?.length) series.push(b);
-        const r = momentumRow(c, b);
-        if (r) found.push({ ...r, f: learn.features(b, b.length - 1, mkt) });
-      }
-    }),
-  );
+  // 460 days of the 300 biggest (shared with the hiring interviews): the setup needs 200, so a year of history to learn from
+  const series = await universe();
+  for (const b of series) {
+    const r = momentumRow(b.code, b);
+    if (r) found.push({ ...r, f: learn.features(b, b.length - 1, mkt) });
+  }
   // 🎓 سعود learns his setup from the last year of these 300 stocks (once a day): what happened
   // every time it showed, so today's picks lean on the kinds that worked
   const today = nyDates().today;
@@ -909,9 +897,10 @@ async function run0(name, ms) {
   if (name === "hr") return [await hr(), lessonsText()].join("\n\n━━━━━━━━━━\n\n");
   if (name === "score") return scorecard(ms);
   if (name === "week") return week(ms);
-  if (name === "ad") return hiring.adText(st.bar || 0.5);
+  if (name === "ad") return hiring.adText(st.bar || 0.6);
   if (name === "hire") return hire();
   if (name === "foreign") return foreign();
+  if (name === "hireDaily") return hireDaily();
   if (name === "econ") {
     const now = (await econ.events("this")).filter((e) => e.at > ms - 3600e3);
     const next = await econ.events("next");
@@ -924,7 +913,10 @@ async function run0(name, ms) {
 }
 
 // ---------- 🌍 hiring foreign analysts: each style examined on the last year of 300 stocks ----------
+let uni = { key: "", series: [] };
 async function universe(limit = 460) {
+  const key = `${nyDates().today}|${limit}`;
+  if (uni.key === key && uni.series.length > 100) return uni.series;
   const rows = (await nasdaqScreener("stocks"))
     .filter((r) => r.price >= 5 && r.marketCap >= 5e9 && /^[A-Z]{1,5}$/.test(r.ticker))
     .sort((a, b) => b.price * b.volume - a.price * a.volume)
@@ -938,10 +930,20 @@ async function universe(limit = 460) {
       if (b?.length > 250) series.push(Object.assign(b, { code }));
     }
   }));
+  uni = { key, series };
   return series;
 }
+// the daily interviews: a word only when someone joins or leaves
+async function hireDaily() {
+  const before = (st.hired || []).map((h) => h.id).sort().join(",");
+  const text = await hire();
+  const after = (st.hired || []).map((h) => h.id).sort().join(",");
+  if (before === after) return "";
+  const gone = before.split(",").filter((x) => x && !after.split(",").includes(x)).map((id) => hiring.APPLICANTS.find((a) => a.id === id)?.name).filter(Boolean);
+  return `${text}${gone.length ? `\n\n👋 ما نجح بمقابلة اليوم وطلع من الفريق: ${gone.join("، ")}` : ""}`;
+}
 async function hire() {
-  const bar = st.bar || 0.5;
+  const bar = st.bar || 0.6;
   const series = await universe();
   const mood = await marketMood();
   const results = hiring.APPLICANTS.map((a) => {
@@ -970,7 +972,7 @@ async function foreign() {
   const hired = (st.hired || []).filter((h) => st.on[h.id] !== false);
   if (!hired.length) return "";
   const us = await import("./uswatch.js");
-  const series = await universe(260);
+  const series = await universe();
   const mood = await marketMood();
   const parts = [];
   for (const h of hired) {
@@ -1104,6 +1106,8 @@ export function due(ms = Date.now(), sent = st.sent) {
   if (nyWork && win(nyMin, 8 * 60 + 30) && !sent[`insiders|${nyDay}`]) out.push(["insiders", nyDay]);
   if (nyWork && win(nyMin, 9 * 60 + 5) && !sent[`tech|${nyDay}`]) out.push(["tech", nyDay]);
   if (nyWork && win(nyMin, 9 * 60 + 15) && !sent[`momentum|${nyDay}`]) out.push(["momentum", nyDay]);
+  // the daily interviews (after سعود has loaded the 300 stocks), then the foreign analysts' picks
+  if (nyWork && win(nyMin, 9 * 60 + 20) && !sent[`hireDaily|${nyDay}`]) out.push(["hireDaily", nyDay]);
   if (nyWork && st.hired?.length && win(nyMin, 9 * 60 + 25) && !sent[`foreign|${nyDay}`]) out.push(["foreign", nyDay]);
   if (nyWork && win(nyMin, 8 * 60 + 45) && !sent[`earnpre|${nyDay}`]) out.push(["earnpre", nyDay]);
   if (nyWork && win(nyMin, 10 * 60) && !sent[`open|${nyDay}`]) out.push(["open", nyDay]);
@@ -1134,11 +1138,11 @@ export async function sendNow(name) {
 let timer = null;
 async function tick() {
   for (const [name, day] of due()) {
-    const owner = { earnpre: "earn", open: "momentum", close: "momentum" }[name] || name;
+    const owner = { earnpre: "earn", open: "momentum", close: "momentum", foreign: "hr", hireDaily: "hr" }[name] || name;
     if (!st.on[owner] && !(name !== owner && st.on.tech)) continue;
     st.sent[`${name}|${day}`] = Date.now(); // marked first, so a failing feed doesn't retry every minute
     save();
-    const text = await run(name).catch((e) => `${head(name)}\n\nما قدرت أجهز التقرير اليوم: ${e.message}`);
+    const text = await run(name).catch((e) => `${head(owner)}\n\nما قدرت أجهز التقرير اليوم: ${e.message}`);
     keep(name, text);
     if (text && kwwatch.settings().telegram) await kwwatch.sendTelegram(text.length > 3900 ? text.slice(0, 3890) + "…" : text, marketOf(name)).catch(() => {});
   }
