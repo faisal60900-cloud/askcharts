@@ -18,6 +18,7 @@ import * as sharia from "./sharia.js";
 import * as learn from "./learn.js";
 import * as capitol from "./capitol.js";
 import * as econ from "./econ.js";
+import * as hiring from "./hiring.js";
 import { write, ANALYST } from "./ai-write.js";
 import { nasdaqEarnings, nasdaqSurprise, nasdaqLiveQuotes, getCandles, nasdaqScreener } from "./providers.js";
 import { news as newsOf } from "./market-info.js";
@@ -908,6 +909,8 @@ async function run0(name, ms) {
   if (name === "hr") return [await hr(), lessonsText()].join("\n\n━━━━━━━━━━\n\n");
   if (name === "score") return scorecard(ms);
   if (name === "week") return week(ms);
+  if (name === "ad") return hiring.adText(st.bar || 0.9);
+  if (name === "hire") return hire();
   if (name === "econ") {
     const now = (await econ.events("this")).filter((e) => e.at > ms - 3600e3);
     const next = await econ.events("next");
@@ -917,6 +920,32 @@ async function run0(name, ms) {
   if (name === "intro") return introText();
   if (name === "kickoff") return kickoffText();
   throw new Error(`ما أعرف الوكيل ${name}`);
+}
+
+// ---------- 🌍 hiring foreign analysts: each style examined on the last year of 300 stocks ----------
+async function universe(limit = 460) {
+  const rows = (await nasdaqScreener("stocks"))
+    .filter((r) => r.price >= 5 && r.marketCap >= 5e9 && /^[A-Z]{1,5}$/.test(r.ticker))
+    .sort((a, b) => b.price * b.volume - a.price * a.volume)
+    .slice(0, 300);
+  const series = [];
+  const q = rows.map((r) => r.ticker);
+  await Promise.all(Array.from({ length: 6 }, async () => {
+    while (q.length) {
+      const b = (await getCandles(`US:${q.shift()}`, "1D", limit).catch(() => ({ candles: [] }))).candles;
+      if (b?.length > 250) series.push(b);
+    }
+  }));
+  return series;
+}
+async function hire() {
+  const bar = st.bar || 0.9;
+  const series = await universe();
+  const results = hiring.APPLICANTS.map((a) => ({ a, r: hiring.exam(a, series) }));
+  st.exams = { at: nyDates().today, bar, stocks: series.length, rows: results.map(({ a, r }) => ({ id: a.id, name: a.name, ...r })) };
+  st.hired = results.filter((x) => hiring.passes(x.r, bar)).map((x) => x.a.id);
+  save();
+  return `${hiring.resultsText(results, bar)}\n\n(${series.length} سهم، آخر سنة)`;
 }
 
 // ---------- 🎓 the learned odds, and the day's scorecard ----------
