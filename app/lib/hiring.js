@@ -159,37 +159,38 @@ export function exam(app, series, { days = 5, from = 200, p = {}, mood = {}, fro
   return { n, w, l, f, rate: n ? w / n : null, avgR: n ? sumR / n : null };
 }
 
-// The interview: the applicant tunes his settings on the first half of the year (the best rate
-// that makes money, 30 cases or more), then he's examined on the second half, which he hasn't seen.
+// The interview: the applicant tunes his settings on the first half of the year (the most money
+// with a rate over the bar, 30 cases or more), then he's examined on the second half, which he hasn't seen.
 // { p, train, r (the exam) }
-export function interview(app, series, { mood = {}, from = 200 } = {}) {
+export function interview(app, series, { mood = {}, from = 200, bar = 0.5 } = {}) {
   const days = [...new Set(series.flatMap((b) => b.slice(from).map(dayOf)))].sort();
   const split = days[Math.floor(days.length / 2)] || "";
   const before = (d) => new Date(Date.parse(`${d}T12:00:00Z`) - 86400e3).toISOString().slice(0, 10);
   let best = null;
   for (const p of combos(app.grid)) {
     const t = exam(app, series, { p, mood, from, toDay: split ? before(split) : "9999" });
-    const score = (x) => (x.n >= 30 && x.avgR > 0 ? 1 : 0) * 10 + (x.rate ?? 0);
+    // the most money among the settings over the bar; then, failing that, the best rate
+    const score = (x) => (x.n >= 30 && x.avgR > 0 && x.rate >= bar ? 100 + x.avgR : 0) + (x.n >= 30 && x.avgR > 0 ? 10 : 0) + (x.rate ?? 0);
     if (!best || score(t) > score(best.train)) best = { p, train: t };
   }
   const r = exam(app, series, { p: best.p, mood, from, fromDay: split });
   return { ...best, r, split };
 }
 
-// hired: the bar (70%) on 30 cases or more, and making money (avgR > 0)
-export const passes = (r, bar = 0.7) => r.n >= 30 && r.rate >= bar && r.avgR > 0;
+// hired: the bar (50%) on 30 cases or more, and making money (avgR > 0)
+export const passes = (r, bar = 0.5) => r.n >= 30 && r.rate >= bar && r.avgR > 0;
 
-export function adText(bar = 0.7) {
+export function adText(bar = 0.5) {
   return [
     "📢 إعلان توظيف: محللين أجانب",
     "فريق فيصل للأسهم الأمريكية يفتح باب التوظيف لمحللين من برا الكويت.",
-    `✅ شرط القبول: نسبة نجاح توصياتك ${Math.round(bar * 100)}% وفوق (الهدف الأول قبل الوقف خلال 5 أيام)، على 30 توصية بالأقل، وأسلوبك يطلع رابح بالمجموع.`,
+    `✅ شرط القبول: نسبة نجاح توصياتك ${Math.round(bar * 100)}% وفوق (الهدف الأول قبل الوقف خلال 5 أيام)، على 30 توصية بالأقل، وأسلوبك يطلع رابح بالمجموع (ربحك أكبر من خسارتك).`,
     "🧪 الاختبار: تضبط أسلوبك (الهدف والوقف ومتى تدخل) على أول نص سنة من أكبر 300 سهم أمريكي، وبعدها تنختبر على النص الثاني اللي ما شفته. الأرقام تحكم، مو الكلام.",
     `👥 المتقدمين:\n${APPLICANTS.map((a) => `${a.flag} ${a.name}: ${a.style}\n   ${a.about}`).join("\n")}`,
   ].join("\n\n");
 }
 
-export function resultsText(results, bar = 0.7) {
+export function resultsText(results, bar = 0.5) {
   const rows = [...results].sort((a, b) => (b.r.rate ?? 0) - (a.r.rate ?? 0));
   const pct = (x) => `${Math.round(x * 100)}%`;
   const hired = rows.filter((x) => passes(x.r, bar));

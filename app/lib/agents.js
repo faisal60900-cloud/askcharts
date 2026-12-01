@@ -909,7 +909,7 @@ async function run0(name, ms) {
   if (name === "hr") return [await hr(), lessonsText()].join("\n\n━━━━━━━━━━\n\n");
   if (name === "score") return scorecard(ms);
   if (name === "week") return week(ms);
-  if (name === "ad") return hiring.adText(st.bar || 0.7);
+  if (name === "ad") return hiring.adText(st.bar || 0.5);
   if (name === "hire") return hire();
   if (name === "foreign") return foreign();
   if (name === "econ") {
@@ -941,11 +941,11 @@ async function universe(limit = 460) {
   return series;
 }
 async function hire() {
-  const bar = st.bar || 0.7;
+  const bar = st.bar || 0.5;
   const series = await universe();
   const mood = await marketMood();
   const results = hiring.APPLICANTS.map((a) => {
-    const iv = hiring.interview(a, series, { mood });
+    const iv = hiring.interview(a, series, { mood, bar });
     return { a, p: iv.p, r: { ...iv.r, train: iv.train } };
   });
   st.exams = { at: nyDates().today, bar, stocks: series.length, rows: results.map(({ a, p, r }) => ({ id: a.id, name: a.name, p, ...r })) };

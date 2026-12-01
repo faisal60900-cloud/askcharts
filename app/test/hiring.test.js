@@ -29,17 +29,17 @@ test("the exam and the bar: 90% on 30 cases and making money", () => {
   assert.ok(iv.p && iv.r && iv.split);
   assert.equal(h.passes({ n: 40, rate: 0.95, avgR: -0.1 }), false); // high rate, losing money
   assert.equal(h.passes({ n: 20, rate: 1, avgR: 1 }), false); // too few
-  assert.equal(h.passes({ n: 40, rate: 0.65, avgR: 0.3 }), false);
-  assert.equal(h.passes({ n: 40, rate: 0.72, avgR: 0.3 }), true);
+  assert.equal(h.passes({ n: 40, rate: 0.45, avgR: 0.3 }), false);
+  assert.equal(h.passes({ n: 40, rate: 0.55, avgR: 0.3 }), true);
   assert.equal(h.passes({ n: 40, rate: 0.8, avgR: 0.3 }, 0.9), false);
   // every applicant's setup runs on real-looking bars without throwing
   for (const a of h.APPLICANTS) for (const p of h.combos(a.grid)) assert.ok(h.exam(a, [b], { p }).n >= 0);
 });
 
 test("the ad and the results, in Arabic", () => {
-  assert.match(h.adText(), /70% وفوق/);
+  assert.match(h.adText(), /50% وفوق/);
   assert.match(h.adText(), /لاري/);
-  const t = h.resultsText([{ a: h.APPLICANTS[0], r: { n: 50, w: 30, l: 15, f: 5, rate: 0.6, avgR: 0.1 } }]);
+  const t = h.resultsText([{ a: h.APPLICANTS[0], r: { n: 50, w: 30, l: 15, f: 5, rate: 0.4, avgR: 0.1 } }]);
   assert.match(t, /❌ 🇺🇸 لاري/);
-  assert.match(t, /ولا واحد وصل 70%/);
+  assert.match(t, /ولا واحد وصل 50%/);
 });
