@@ -74,5 +74,8 @@ export function todayLine(list) {
 // the week's list, for the Friday preview
 export function weekLines(list) {
   if (!list?.length) return "";
-  return `🏛️ أخبار اقتصادية كبيرة الأسبوع الجاي:\n${list.map((e) => `• ${kwDay(e.at)} ${kwTime(e.at)}: ${e.ar}`).join("\n")}\nأيام هالأخبار السوق يتحرك بقوة، خل بالك من الوقف.`;
+  // the ones at the same moment on one line (the jobs report comes with the unemployment rate and wages)
+  const at = [...new Set(list.map((e) => e.at))];
+  const lines = at.map((t) => `• ${kwDay(t)} ${kwTime(t)}: ${list.filter((e) => e.at === t).map((e) => e.ar).join(" + ")}`);
+  return `🏛️ أخبار اقتصادية كبيرة الأسبوع الجاي:\n${lines.join("\n")}\nأيام هالأخبار السوق يتحرك بقوة، خل بالك من الوقف.`;
 }
