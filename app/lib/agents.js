@@ -1135,8 +1135,7 @@ export function due(ms = Date.now(), sent = st.sent) {
   if (nyWork && win(nyMin, 8 * 60 + 30) && !sent[`insiders|${nyDay}`]) out.push(["insiders", nyDay]);
   if (nyWork && win(nyMin, 9 * 60 + 5) && !sent[`tech|${nyDay}`]) out.push(["tech", nyDay]);
   if (nyWork && win(nyMin, 9 * 60 + 15) && !sent[`momentum|${nyDay}`]) out.push(["momentum", nyDay]);
-  // the daily interviews (after سعود has loaded the 300 stocks), then the foreign analysts' picks
-  if (nyWork && win(nyMin, 9 * 60 + 20) && !sent[`hireDaily|${nyDay}`]) out.push(["hireDaily", nyDay]);
+  // the foreign analysts' picks (the interviews ran the evening before)
   if (nyWork && st.hired?.length && win(nyMin, 9 * 60 + 25) && !sent[`foreign|${nyDay}`]) out.push(["foreign", nyDay]);
   if (nyWork && win(nyMin, 8 * 60 + 45) && !sent[`earnpre|${nyDay}`]) out.push(["earnpre", nyDay]);
   if (nyWork && win(nyMin, 10 * 60) && !sent[`open|${nyDay}`]) out.push(["open", nyDay]);
@@ -1150,6 +1149,8 @@ export function due(ms = Date.now(), sent = st.sent) {
   if (n.weekday === "Fri" && win(nyMin, 16 * 60 + 30) && !sent[`hr|${nyDay}`]) out.push(["hr", nyDay]);
   // the coming week's results: Friday after the close
   if (n.weekday === "Fri" && win(nyMin, 16 * 60 + 50, 30) && !sent[`week|${nyDay}`]) out.push(["week", nyDay]);
+  // 🧪 the lab and the daily interviews: after the close, on the day's full prices (a few minutes of sums)
+  if (nyWork && win(nyMin, 17 * 60 + 30, 30) && !sent[`hireDaily|${nyDay}`]) out.push(["hireDaily", nyDay]);
   return out;
 }
 
