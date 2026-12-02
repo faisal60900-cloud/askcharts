@@ -749,12 +749,30 @@ async function week(ms = Date.now()) {
   for (const x of days) x.list = x.list.filter((r) => okW.has(r.code));
   const all = days.flatMap((x) => x.list.map((r) => r.code));
   const news = econ.weekLines(await econ.events("next").catch(() => []));
-  return [weekText(days, { tags: Object.fromEntries(all.map((c) => [c, sharia.tag(c)])), acts: await activities(all) }), news].filter(Boolean).join("\n\n");
+  // 🎯 the ones the team likes (beat the last two quarters, a good chart, and a kind of setup that
+  // worked for نورة): a recommendation with levels, followed from the day after its results
+  const recs = [];
+  const mkt = await marketMood();
+  for (const x of days)
+    for (const r of x.list.filter((r) => r.star)) {
+      const o = await oddsOf("earn", r.code, mkt).catch(() => null);
+      if (weak(o, baseOf("earn"), learn.tight("earn"))) continue;
+      const { price: _, ...L } = await levels(r.code, r.price).catch(() => ({}));
+      if (!(L.stop > 0) || !L.targets?.length) continue;
+      recs.push({ ...r, ...L, date: x.date, wd: x.wd, odds: o });
+      // its results come out on x.date: followed from that day (before the open) or the next (after the close)
+      pick("earn", r.code, { price: r.price, stop: L.stop, t1: L.targets[0], targets: L.targets, entry: L.entry, lo: L.lo, hi: L.hi, day: x.date, post: r.when !== "pre", week: true });
+    }
+  const acts = await activities(all);
+  const recText = recs.length
+    ? [`🎯 توصيات الأسبوع الجاي (شرعية، والفريق شافها مناسبة):`, ...recs.map((r) => stockBlock(r.code, { act: acts[r.code], price: r.price, entry: r.entry, lo: r.lo, hi: r.hi, stop: r.stop, targets: r.targets, note: `📆 نتائجها ${DAY_AR[r.wd] || r.wd} ${r.date} ${r.when === "pre" ? "قبل الافتتاح" : "بعد الإغلاق"}، فالدخول بعدها إذا ثبت السعر فوق الدخول${r.odds ? `\n   ${oddsLine(r.odds)}` : ""}` })), "البوت يتابع أهدافها ويبلغك لما تتحقق."].join("\n\n")
+    : "";
+  return [weekText(days, { tags: Object.fromEntries(all.map((c) => [c, sharia.tag(c)])), acts }), recText, news].filter(Boolean).join("\n\n");
 }
 
 // ---------- 👩‍💼 الموارد البشرية ----------
 function pick(agent, code, { price = null, stop = null, t1 = null, ...extra } = {}) {
-  const day = nyDates().today;
+  const day = extra.day || nyDates().today;
   if (!(price > 0) || st.picks.some((p) => p.agent === agent && p.code === code && p.day === day)) return;
   st.picks.push({ agent, code, day, price, stop, t1, ...extra });
   st.picks = st.picks.slice(-300);
@@ -1055,6 +1073,23 @@ hiredIntoTeam();
 // The day's report: each analyst's picks of the last 5 business days, how many reached the first
 // target, hit the stop, did neither, are still running, or never triggered; today's hits; and the
 // learned record. rows: from learn.score.
+// 📅 today's picks only: how many reached their target today, hit the stop, still running, or never started
+export function todayText(rows, today) {
+  const list = rows.filter((r) => r.day === today);
+  if (!list.length) return "📅 توصيات اليوم: ما في توصيات جديدة اليوم.";
+  const cnt = (l, res) => l.filter((r) => r.res === res).length;
+  const ags = [...new Set(list.map((r) => r.agent))].filter((k) => AGENTS[k]);
+  const w = cnt(list, "win"), l = cnt(list, "loss"), started = list.filter((r) => r.res !== "none").length;
+  return [
+    `📅 توصيات اليوم: ${list.length} توصية · ✅ ${w} حققت الهدف · ❌ ${l} ضربت الوقف · ⏳ ${cnt(list, "open") + cnt(list, "flat")} شغالة · ⛔ ${cnt(list, "none")} ما دخلت`,
+    started ? `🏆 نجح اليوم: ${w} من ${started} دخلت = ${Math.round((w / started) * 100)}%` : "",
+    ags.map((k) => {
+      const m = list.filter((r) => r.agent === k);
+      return `${AGENTS[k].icon} ${AGENTS[k].name}: ${m.map((r) => `${r.code} ${{ win: "🎯", loss: "🛑", none: "⛔", open: "⏳", flat: "⏳" }[r.res] || "⏳"}`).join(" · ")}`;
+    }).join("\n"),
+    "🎯 حقق الهدف · 🛑 ضرب الوقف · ⏳ شغالة · ⛔ ما وصل سعر الدخول",
+  ].filter(Boolean).join("\n");
+}
 export function scoreText(rows, { today } = {}) {
   const by = Object.fromEntries(AG_SCORED.map((k) => [k, rows.filter((r) => r.agent === k)]));
   const cnt = (list, res) => list.filter((r) => r.res === res).length;
@@ -1072,10 +1107,13 @@ export function scoreText(rows, { today } = {}) {
   if (!lines.length) return `📊 حصاد اليوم\n\nما في توصيات من الفريق آخر 5 أيام.`;
   const hits = rows.filter((r) => r.at === today && (r.res === "win" || r.res === "loss"));
   const done = W + L + F;
+  const todayPart = todayText(rows, today);
   const learned = AG_SCORED.map((k) => ({ k, r: learn.record(k) })).filter((x) => x.r.n);
   const back = learn.backRecord("momentum");
   return [
-    `📊 حصاد اليوم: نتائج توصيات الفريق (آخر 5 أيام عمل)`,
+    `📊 حصاد اليوم: نتائج توصيات الفريق`,
+    todayPart,
+    `📆 آخر 5 أيام عمل:`,
     done ? `🏆 الفريق كله: ${W} نجحت من ${done} انتهت = ${Math.round((W / done) * 100)}%` : "",
     lines.join("\n\n"),
     hits.length ? `🔔 اليوم:\n${hits.map((r) => `${r.res === "win" ? "🎯" : "🛑"} ${r.code} (${AGENTS[r.agent].name}) ${r.res === "win" ? "وصل الهدف الأول" : "ضرب الوقف"}${r.move != null ? ` · الحين ${r.move >= 0 ? "+" : ""}${n2(r.move, 1)}% من الدخول` : ""}`).join("\n")}` : "",
@@ -1111,7 +1149,7 @@ export function lessonsText(ls = Object.fromEntries(AG_SCORED.map((k) => [k, lea
 async function scorecard(ms = Date.now()) {
   const today = nyDates(ms).today;
   const from = new Date(Date.parse(`${today}T12:00:00Z`) - 9 * 86400e3).toISOString().slice(0, 10);
-  const picks = st.picks.filter((p) => AG_SCORED.includes(p.agent) && p.day >= from && p.stop > 0 && p.t1 > 0);
+  const picks = st.picks.filter((p) => AG_SCORED.includes(p.agent) && p.day >= from && p.day <= today && p.stop > 0 && p.t1 > 0);
   const bars = {};
   for (const c of [...new Set(picks.map((p) => p.code))]) bars[c] = (await getCandles(`US:${c}`, "1D", 260).catch(() => ({ candles: [] }))).candles || [];
   return scoreText(learn.score(picks, bars, { today, mkt: await marketMood() }), { today });
@@ -1168,7 +1206,7 @@ export async function sendNow(name) {
 let timer = null;
 async function tick() {
   for (const [name, day] of due()) {
-    const owner = { earnpre: "earn", open: "momentum", close: "momentum", foreign: "hr", hireDaily: "hr" }[name] || name;
+    const owner = { earnpre: "earn", open: "momentum", close: "momentum", foreign: "hr", hireDaily: "hr", score: "hr", week: "earn" }[name] || name;
     if (!st.on[owner] && !(name !== owner && st.on.tech)) continue;
     const key = `${name}|${day}`;
     if ((st.retryAt?.[key] || 0) > Date.now()) continue;

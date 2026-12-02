@@ -310,3 +310,20 @@ test("🎓 the bar: weak kinds left out, higher in poor form; the form line", as
   assert.match(formLine("tech", 0.5, { w: 3, n: 12, rate: 0.25 }), /📉 تراجع.*🔒 رفع شرطه/);
   assert.equal(formLine("tech", 0.5, { w: 1, n: 2, rate: 0.5 }), "");
 });
+
+test("📅 today's picks: how many reached the target today", async () => {
+  const { todayText } = await import("../lib/agents.js");
+  const rows = [
+    { agent: "tech", code: "AAA", day: "2026-12-02", res: "win" },
+    { agent: "tech", code: "BBB", day: "2026-12-02", res: "loss" },
+    { agent: "momentum", code: "CCC", day: "2026-12-02", res: "open" },
+    { agent: "momentum", code: "DDD", day: "2026-12-02", res: "none" },
+    { agent: "tech", code: "OLD", day: "2026-12-01", res: "win" },
+  ];
+  const t = todayText(rows, "2026-12-02");
+  assert.match(t, /4 توصية · ✅ 1 حققت الهدف · ❌ 1 ضربت الوقف · ⏳ 1 شغالة · ⛔ 1 ما دخلت/);
+  assert.match(t, /نجح اليوم: 1 من 3 دخلت = 33%/);
+  assert.match(t, /سالم: AAA 🎯 · BBB 🛑/);
+  assert.doesNotMatch(t, /OLD/);
+  assert.match(todayText([], "2026-12-02"), /ما في توصيات جديدة/);
+});
