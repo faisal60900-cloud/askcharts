@@ -917,12 +917,21 @@ let uni = { key: "", series: [] };
 async function universe(limit = 460) {
   const key = `${nyDates().today}|${limit}`;
   if (uni.key === key && uni.series.length > 100) return uni.series;
-  const rows = (await nasdaqScreener("stocks"))
-    .filter((r) => r.price >= 5 && r.marketCap >= 5e9 && /^[A-Z]{1,5}$/.test(r.ticker))
-    .sort((a, b) => b.price * b.volume - a.price * a.volume)
-    .slice(0, 300);
+  // the list of the 300 biggest: today's, or the last one we had if Nasdaq doesn't answer
+  let list;
+  try {
+    list = (await nasdaqScreener("stocks"))
+      .filter((r) => r.price >= 5 && r.marketCap >= 5e9 && /^[A-Z]{1,5}$/.test(r.ticker))
+      .sort((a, b) => b.price * b.volume - a.price * a.volume)
+      .slice(0, 300)
+      .map((r) => r.ticker);
+    st.uniList = list;
+  } catch (e) {
+    if (!st.uniList?.length) throw e;
+    list = st.uniList;
+  }
   const series = [];
-  const q = rows.map((r) => r.ticker);
+  const q = [...list];
   await Promise.all(Array.from({ length: 6 }, async () => {
     while (q.length) {
       const code = q.shift();
@@ -930,6 +939,7 @@ async function universe(limit = 460) {
       if (b?.length > 250) series.push(Object.assign(b, { code }));
     }
   }));
+  if (series.length < 100) throw new Error("ما وصلتني أسعار كفاية (النت ضعيف)");
   uni = { key, series };
   return series;
 }
@@ -1140,9 +1150,25 @@ async function tick() {
   for (const [name, day] of due()) {
     const owner = { earnpre: "earn", open: "momentum", close: "momentum", foreign: "hr", hireDaily: "hr" }[name] || name;
     if (!st.on[owner] && !(name !== owner && st.on.tech)) continue;
-    st.sent[`${name}|${day}`] = Date.now(); // marked first, so a failing feed doesn't retry every minute
+    const key = `${name}|${day}`;
+    if ((st.retryAt?.[key] || 0) > Date.now()) continue;
+    st.sent[key] = Date.now(); // marked first, so a failing feed doesn't retry every minute
     save();
-    const text = await run(name).catch((e) => `${head(owner)}\n\nما قدرت أجهز التقرير اليوم: ${e.message}`);
+    let failed = null;
+    let text = await run(name).catch((e) => ((failed = e), `${head(owner)}\n\nما قدرت أجهز التقرير اليوم: ${e.message}`));
+    // the internet dropped (Nasdaq or Yahoo didn't answer): try again in 5 minutes, 3 times, quietly
+    if (failed) {
+      st.tries = st.tries || {};
+      st.retryAt = st.retryAt || {};
+      st.tries[key] = (st.tries[key] || 0) + 1;
+      if (st.tries[key] < 4) {
+        delete st.sent[key];
+        st.retryAt[key] = Date.now() + 5 * 60e3;
+        save();
+        continue;
+      }
+      if (name === "hireDaily") text = "";
+    }
     keep(name, text);
     if (text && kwwatch.settings().telegram) await kwwatch.sendTelegram(text.length > 3900 ? text.slice(0, 3890) + "…" : text, marketOf(name)).catch(() => {});
   }
@@ -1173,6 +1199,7 @@ async function tick() {
   }
   const old = new Date(Date.now() - 10 * 86400e3).toISOString().slice(0, 10);
   for (const k of Object.keys(st.sent)) if (k.split("|")[1] < old) delete st.sent[k];
+  for (const m of [st.tries, st.retryAt]) for (const k of Object.keys(m || {})) if (k.split("|")[1] < old) delete m[k];
   for (const k of Object.keys(st.live || {})) if (k.split("|")[2] < old) delete st.live[k];
 }
 export function start() {
