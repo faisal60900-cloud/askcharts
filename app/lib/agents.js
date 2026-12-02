@@ -943,35 +943,54 @@ async function universe(limit = 460) {
   uni = { key, series };
   return series;
 }
-// the daily interviews: a word only when someone joins or leaves
+// every applicant: the known styles and the lab's own
+const applicants = () => [...hiring.APPLICANTS, ...(st.lab?.defs || []).map((d) => hiring.variant(d)).filter(Boolean)];
+const applicant = (id) => applicants().find((a) => a.id === id);
+
+// the daily interviews, after the lab's new ideas: a word only when someone is born, joins or leaves
 async function hireDaily() {
   const before = (st.hired || []).map((h) => h.id).sort().join(",");
-  const text = await hire();
+  const text = await hire({ lab: true });
   const after = (st.hired || []).map((h) => h.id).sort().join(",");
-  if (before === after) return "";
-  const gone = before.split(",").filter((x) => x && !after.split(",").includes(x)).map((id) => hiring.APPLICANTS.find((a) => a.id === id)?.name).filter(Boolean);
-  return `${text}${gone.length ? `\n\n👋 ما نجح بمقابلة اليوم وطلع من الفريق: ${gone.join("، ")}` : ""}`;
+  return before === after && !st.labBorn?.length ? "" : text;
 }
-async function hire() {
+async function hire({ lab = false } = {}) {
   const bar = st.bar || 0.6;
   const series = await universe();
   const mood = await marketMood();
-  const results = hiring.APPLICANTS.map((a) => {
+  // 🧪 the lab: 8 new ideas a day
+  st.lab = st.lab || { tried: [], defs: [], fails: {} };
+  st.labBorn = [];
+  if (lab) {
+    const L = hiring.lab(series, { mood, bar, seed: nyDates().today, tried: st.lab.tried, used: st.lab.defs.map((d) => d.name) });
+    st.lab.tried = [...st.lab.tried, ...L.tried].slice(-2000);
+    st.lab.defs.push(...L.born);
+    st.labBorn = L.born;
+  }
+  const before = new Set((st.hired || []).map((h) => h.id));
+  const results = applicants().map((a) => {
     const iv = hiring.interview(a, series, { mood, bar });
-    return { a, p: iv.p, r: { ...iv.r, train: iv.train } };
+    // the real record decides too: 15 picks or more and under 50% won, he goes
+    const live = learn.recent(a.id, 20);
+    return { a, p: iv.p, r: { ...iv.r, train: iv.train }, fired: before.has(a.id) && live.n >= 15 && live.rate < 0.5 };
   });
-  st.exams = { at: nyDates().today, bar, stocks: series.length, rows: results.map(({ a, p, r }) => ({ id: a.id, name: a.name, p, ...r })) };
-  st.hired = results.filter((x) => hiring.passes(x.r, bar)).map((x) => ({ id: x.a.id, p: x.p, rate: x.r.rate, n: x.r.n, at: st.exams.at }));
+  // a lab analyst who fails 10 interviews in a row leaves the applicants
+  for (const x of results) if (x.a.lab) st.lab.fails[x.a.id] = hiring.passes(x.r, bar) ? 0 : (st.lab.fails[x.a.id] || 0) + 1;
+  st.lab.defs = st.lab.defs.filter((d) => (st.lab.fails[d.id] || 0) < 10 || (st.hired || []).some((h) => h.id === d.id));
+  st.exams = { at: nyDates().today, bar, stocks: series.length, rows: results.map(({ a, p, r }) => ({ id: a.id, name: a.name, p, n: r.n, rate: r.rate, avgR: r.avgR })) };
+  st.hired = results.filter((x) => hiring.passes(x.r, bar) && !x.fired).map((x) => ({ id: x.a.id, p: x.p, rate: x.r.rate, n: x.r.n, at: st.exams.at }));
+  const fired = [...before].filter((id) => !st.hired.some((h) => h.id === id)).map((id) => applicant(id)?.name || id);
   save();
   hiredIntoTeam();
-  return `${hiring.resultsText(results, bar)}\n\n(${series.length} سهم، آخر سنة)${st.hired.length ? "\n\nالموظفين الجدد يرسلون توصياتهم كل يوم قبل الافتتاح (5:25 العصر بتوقيت الكويت)، وتنحسب نتايجهم مع الفريق." : ""}`;
+  return `${hiring.resultsText(results, bar, { born: st.labBorn, fired })}\n\n(${series.length} سهم، آخر سنة)${st.hired.length ? "\n\nالفريق الأجنبي يرسل توصياته كل يوم قبل الافتتاح (5:25 العصر بتوقيت الكويت)، وتنحسب نتايجهم مع الفريق." : ""}`;
 }
 // the hired ones join the team (their office, their record, the scorecard)
 function hiredIntoTeam() {
+  for (const k of Object.keys(AGENTS)) if (AGENTS[k].foreign && !(st.hired || []).some((h) => h.id === k)) delete AGENTS[k];
   for (const h of st.hired || []) {
-    const a = hiring.APPLICANTS.find((x) => x.id === h.id);
+    const a = applicant(h.id);
     if (!a) continue;
-    AGENTS[a.id] = { icon: a.flag, name: a.name, ar: `محلل أجنبي · ${a.style}`, when: "قبل الافتتاح (5:25 العصر)", job: a.about };
+    AGENTS[a.id] = { icon: a.flag, name: a.name, ar: `محلل أجنبي · ${a.style}`, when: "قبل الافتتاح (5:25 العصر)", job: a.about, foreign: true };
     if (!(a.id in st.on)) st.on[a.id] = true;
     if (!AG_SCORED.includes(a.id)) AG_SCORED.push(a.id);
   }
@@ -986,11 +1005,11 @@ async function foreign() {
   const mood = await marketMood();
   const parts = [];
   for (const h of hired) {
-    const a = hiring.APPLICANTS.find((x) => x.id === h.id);
+    const a = applicant(h.id);
     if (!a) continue;
     const found = [];
     for (const b of series) {
-      const cl = b.map((x) => x.close), i = b.length - 1;
+      const cl = hiring.closes(b), i = b.length - 1;
       const sx = hiring.setupAt(a, b, i, cl, h.p, mood);
       if (!sx) continue;
       const code = b.code;

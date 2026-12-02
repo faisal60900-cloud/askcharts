@@ -42,6 +42,32 @@ test("the ad and the results, in Arabic", () => {
   assert.match(h.adText(), /كل دول العالم/);
   assert.ok(h.APPLICANTS.length >= 16);
   const t = h.resultsText([{ a: h.APPLICANTS[0], r: { n: 50, w: 30, l: 15, f: 5, rate: 0.4, avgR: 0.1 } }]);
-  assert.match(t, /❌ 🇺🇸 لاري/);
-  assert.match(t, /ولا واحد وصل 60%/);
+  assert.match(t, /❌ 🇺🇸 لاري: 40% من 50/);
+  assert.match(t, /ولا واحد عدّى الشرط اليوم/);
+});
+
+test("🧪 the lab: a style with filters, interviewed; new ideas only, a name each", () => {
+  const b = Array.from({ length: 320 }, (_, i) => bar(i, 100 + Math.sin(i / 3) * 5 + i * 0.2, 103 + Math.sin(i / 3) * 5 + i * 0.2, 97 + Math.sin(i / 3) * 5 + i * 0.2, 100 + Math.sin(i / 3 + 0.5) * 5 + i * 0.2, 1000 + (i % 7) * 300));
+  const v = h.variant({ id: "lab-x", base: "oliver", filters: ["big", "red"], name: "يان", flag: "🇳🇱" });
+  assert.match(v.style, /بس الأسهم فوق 50\$ وبس على يوم أحمر/);
+  assert.equal(h.variant({ id: "z", base: "nobody", filters: [] }), null);
+  const L = h.lab([b], { seed: "2026-12-02", k: 5 });
+  assert.equal(L.tried.length, 5);
+  assert.deepEqual(h.lab([b], { seed: "2026-12-02", k: 5 }).tried, L.tried); // the same day, the same ideas
+  const M = h.lab([b], { seed: "2026-12-02", k: 5, tried: L.tried });
+  assert.ok(M.tried.every((k) => !L.tried.includes(k)));
+});
+
+test("the kept indicators match the plain sums", () => {
+  const b = Array.from({ length: 60 }, (_, i) => bar(i, 50 + (i % 5), 52 + (i % 7), 48 - (i % 3), 50 + ((i * 7) % 11) - 5));
+  const cl = h.closes(b);
+  assert.equal(h.closes(b), cl);
+  // RSI 2 and ATR through a style that uses them: the same answer as before, bar by bar
+  const avg = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+  const rsi = (i, n) => { let g = 0, l = 0; for (let j = i - n + 1; j <= i; j++) { const d = cl[j] - cl[j - 1]; d > 0 ? (g += d) : (l -= d); } return l === 0 ? 100 : 100 - 100 / (1 + g / l); };
+  const t = h._test;
+  for (let i = 20; i < 60; i++) {
+    assert.ok(Math.abs(t.rsiAt(cl, i, 2) - rsi(i, 2)) < 1e-6, `rsi ${i}`);
+    assert.ok(Math.abs(t.ma(cl, i, 10) - avg(cl.slice(i - 9, i + 1))) < 1e-9);
+  }
 });

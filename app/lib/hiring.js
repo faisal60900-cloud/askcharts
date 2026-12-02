@@ -1,30 +1,65 @@
 // 🌍 Hiring foreign analysts: each applicant brings a well-known trading style. Before he is
 // hired, his style is tested on the last year of the 300 biggest US stocks, scored like the team:
 // a "win" is the first target before the stop within 5 trading days. To be hired he needs the
-// pass rate (90% by default) on 30 cases or more, AND to make money overall (a high win rate with
+// pass rate (60% by default) on 30 cases or more, AND to make money overall (a high win rate with
 // small wins and big losses still loses). No AI, no tokens: arithmetic on daily bars.
 
 const avg = (a) => a.reduce((x, y) => x + y, 0) / (a.length || 1);
-const ma = (cl, i, n) => (i + 1 >= n ? avg(cl.slice(i + 1 - n, i + 1)) : null);
-function atr(b, i, n = 14) {
-  if (i < n) return null;
+// The indicators, each worked out once per stock and kept (the interviews and the lab ask for
+// them thousands of times): memo(arr, key, build) → the array of values by bar.
+const memo = (() => {
+  const m = new WeakMap();
+  return (obj, key, build) => {
+    let o = m.get(obj);
+    if (!o) m.set(obj, (o = {}));
+    return (o[key] ??= build());
+  };
+})();
+const maArr = (cl, n) => memo(cl, `ma${n}`, () => {
+  const out = new Array(cl.length).fill(null);
   let s = 0;
-  for (let j = i - n + 1; j <= i; j++) s += Math.max(b[j].high - b[j].low, Math.abs(b[j].high - b[j - 1].close), Math.abs(b[j].low - b[j - 1].close));
-  return s / n;
-}
-function rsiAt(cl, i, n) {
-  if (i < n) return 50;
-  let g = 0, l = 0;
-  for (let j = i - n + 1; j <= i; j++) {
-    const d = cl[j] - cl[j - 1];
-    d > 0 ? (g += d) : (l -= d);
+  for (let i = 0; i < cl.length; i++) {
+    s += cl[i];
+    if (i >= n) s -= cl[i - n];
+    if (i + 1 >= n) out[i] = s / n;
   }
-  return l === 0 ? 100 : 100 - 100 / (1 + g / l);
-}
-const volRel = (b, i) => {
-  const v = avg(b.slice(Math.max(0, i - 20), i).map((x) => x.volume));
-  return v > 0 ? b[i].volume / v : 0;
-};
+  return out;
+});
+const ma = (cl, i, n) => maArr(cl, n)[i];
+const atrArr = (b, n) => memo(b, `atr${n}`, () => {
+  const out = new Array(b.length).fill(null);
+  const tr = b.map((x, j) => (j ? Math.max(x.high - x.low, Math.abs(x.high - b[j - 1].close), Math.abs(x.low - b[j - 1].close)) : 0));
+  let s = 0;
+  for (let i = 1; i < b.length; i++) {
+    s += tr[i];
+    if (i > n) s -= tr[i - n];
+    if (i >= n) out[i] = s / n;
+  }
+  return out;
+});
+const atr = (b, i, n = 14) => atrArr(b, n)[i];
+const rsiArr = (cl, n) => memo(cl, `rsi${n}`, () => {
+  const out = new Array(cl.length).fill(50);
+  let g = 0, l = 0;
+  for (let i = 1; i < cl.length; i++) {
+    const d = cl[i] - cl[i - 1];
+    if (d > 0) g += d; else l -= d;
+    if (i > n) {
+      const e = cl[i - n] - cl[i - n - 1];
+      if (e > 0) g -= e; else l += e;
+    }
+    if (i >= n) out[i] = l <= 1e-12 ? 100 : 100 - 100 / (1 + g / l);
+  }
+  return out;
+});
+const rsiAt = (cl, i, n) => rsiArr(cl, n)[i];
+const volArr = (b) => memo(b, "vol", () => b.map((x, i) => {
+  const v = avg(b.slice(Math.max(0, i - 20), i).map((y) => y.volume));
+  return v > 0 ? x.volume / v : 0;
+}));
+const volRel = (b, i) => volArr(b)[i];
+// the closes of a stock, the same array every time (so the indicators above are kept)
+export const closes = (b) => memo(b, "cl", () => b.map((x) => x.close));
 const r2 = (v) => +v.toFixed(2);
 
 // Each style: setup(b, i, cl, p) at the close of bar i → { entry (a price to break the next days,
@@ -240,7 +275,7 @@ const dayOf = (x) => new Date(x.time * 1000).toISOString().slice(0, 10);
 // the style's setup on bar i with its settings, the market's mood too (mkt "up": only when SPY is over its 50-day average)
 export function setupAt(app, b, i, cl, p = {}, mood = {}) {
   if (p.mkt === "up" && mood[dayOf(b[i])] !== "up") return null;
-  return app.setup(b, i, cl, p);
+  return app.setup(b, i, cl, p, mood);
 }
 
 // From bar `from` on: "win", "loss" (stop first, or both in one bar), "flat", or "none" (never
@@ -271,7 +306,7 @@ export function trial(b, from, { entry, stop, t1 }, days = 5) {
 export function exam(app, series, { days = 5, from = 200, p = {}, mood = {}, fromDay = "", toDay = "9999" } = {}) {
   let w = 0, l = 0, f = 0, sumR = 0;
   for (const b of series) {
-    const cl = b.map((x) => x.close);
+    const cl = closes(b);
     for (let i = Math.max(from, 21); i < b.length - 1; i++) {
       const d = dayOf(b[i]);
       if (d < fromDay || d > toDay) continue;
@@ -318,14 +353,92 @@ export function adText(bar = 0.6) {
   ].join("\n\n");
 }
 
-export function resultsText(results, bar = 0.6) {
-  const rows = [...results].sort((a, b) => (b.r.rate ?? 0) - (a.r.rate ?? 0));
-  const pct = (x) => `${Math.round(x * 100)}%`;
-  const hired = rows.filter((x) => passes(x.r, bar));
+// one line each (the list grows every day with the lab), the hired ones with their style
+export function resultsText(results, bar = 0.6, { born = [], fired = [] } = {}) {
+  const rows = [...results].sort((a, b) => Number(passes(b.r, bar) && !b.fired) - Number(passes(a.r, bar) && !a.fired) || (b.r.rate ?? 0) - (a.r.rate ?? 0));
+  const pct = (x) => (x == null ? "—" : `${Math.round(x * 100)}%`);
+  const ok = (x) => passes(x.r, bar) && !x.fired;
+  const hired = rows.filter(ok);
+  const line = (x) => `${ok(x) ? "✅" : "❌"} ${x.a.flag} ${x.a.name}: ${pct(x.r.rate)} من ${x.r.n} · ${x.r.avgR == null ? "—" : x.r.avgR > 0 ? "رابح" : "خسران"}${x.fired ? " · أداؤه الحقيقي ضعيف" : ""}`;
   return [
     "👩‍💼 مريم · نتائج مقابلات التوظيف",
-    rows.map(({ a, r }) => `${passes(r, bar) ? "✅" : "❌"} ${a.flag} ${a.name} (${a.style})\n   نجاح ${r.rate == null ? "—" : pct(r.rate)} من ${r.n} توصية (${r.w} هدف، ${r.l} وقف، ${r.f} بدون نتيجة)\n   ${r.train ? `(ضبط أسلوبه على النص الأول: ${Math.round((r.train.rate ?? 0) * 100)}%، والاختبار على النص الثاني) · ` : ""}بالمجموع: ${r.avgR == null ? "—" : `${r.avgR >= 0 ? "رابح" : "خسران"} ${r.avgR >= 0 ? "+" : ""}${r.avgR.toFixed(2)} من المخاطرة بكل صفقة`}`).join("\n\n"),
-    hired.length ? `🎉 انقبل: ${hired.map((x) => x.a.name).join("، ")}` : `ولا واحد وصل ${pct(bar)}، فما توظف أحد. ${rows[0]?.r.rate != null ? `أعلى واحد ${rows[0].a.name} بـ ${pct(rows[0].r.rate)}.` : ""}`,
+    `الشرط: نجاح ${pct(bar)} وفوق على النص الثاني من السنة (اللي ما شافه)، ورابح بالمجموع.`,
+    born.length ? `🧪 المختبر طوّر ${born.length === 1 ? "محلل جديد" : `${born.length} محللين جدد`}: ${born.map((d) => `${d.flag} ${d.name}`).join("، ")}` : "",
+    hired.length ? `🎉 الفريق الأجنبي:\n${hired.map((x) => `${x.a.flag} ${x.a.name} · ${x.a.style}\n   نجاح ${pct(x.r.rate)} من ${x.r.n} توصية`).join("\n")}` : `ولا واحد عدّى الشرط اليوم.`,
+    fired.length ? `👋 طلع من الفريق: ${fired.join("، ")}` : "",
+    `📋 الكل:\n${rows.map(line).join("\n")}`,
     "الاختبار على أسعار حقيقية ما شافها المتقدم وهو يضبط أسلوبه. النتايج الماضية ما تضمن الجاية.",
-  ].join("\n\n");
+  ].filter(Boolean).join("\n\n");
 }
+
+// ---------- 🧪 the lab: new applicants every day ----------
+// The lab takes a style and adds one or two filters (only in a rising market, only on a red day,
+// only with heavy volume…), then interviews the new analyst like any other. To join the
+// applicants he must pass a harder bar than the daily interview (both halves of the year over the
+// bar, and making money in both), so a lucky one doesn't slip through: many are tried.
+export const FILTERS = {
+  up: { ar: "بس والسوق العام صاعد", ok: (b, i, cl, mood) => mood[dayOf(b[i])] === "up" },
+  red: { ar: "بس على يوم أحمر", ok: (b, i, cl) => cl[i] < cl[i - 1] * 0.99 },
+  vol: { ar: "بسيولة فوق المعدل", ok: (b, i) => volRel(b, i) >= 1.2 },
+  calm: { ar: "بسيولة هادية", ok: (b, i) => volRel(b, i) <= 0.9 },
+  trend: { ar: "بس فوق متوسط 50 يوم", ok: (b, i, cl) => cl[i] > (ma(cl, i, 50) ?? Infinity) },
+  rsiLow: { ar: "بس وRSI تحت 40", ok: (b, i, cl) => rsiAt(cl, i, 14) < 40 },
+  big: { ar: "بس الأسهم فوق 50$", ok: (b, i, cl) => cl[i] >= 50 },
+  weekDown: { ar: "بس بعد أسبوع نازل", ok: (b, i, cl) => cl[i] < cl[i - 5] },
+};
+const NAMES = [
+  ["🇳🇱", "يان"], ["🇪🇸", "خافيير"], ["🇵🇹", "جواو"], ["🇵🇱", "توماش"], ["🇳🇴", "إريك"], ["🇨🇭", "لوكاس"],
+  ["🇮🇪", "شون"], ["🇿🇦", "ثابو"], ["🇳🇬", "تشيدي"], ["🇦🇷", "ماتياس"], ["🇨🇱", "فيليبي"], ["🇻🇳", "مينه"],
+  ["🇹🇭", "سومتشاي"], ["🇮🇩", "بودي"], ["🇲🇾", "عزيز"], ["🇵🇰", "عمران"], ["🇹🇷", "أمره"], ["🇬🇷", "نيكوس"],
+  ["🇫🇮", "ميكو"], ["🇳🇿", "ريس"], ["🇧🇪", "تيبو"], ["🇦🇹", "فيليكس"], ["🇨🇿", "ياكوب"], ["🇭🇺", "بنس"],
+  ["🇷🇴", "أندريه"], ["🇺🇦", "أوليكسي"], ["🇵🇭", "ميغيل"], ["🇰🇪", "كاماو"], ["🇲🇦", "يوسف"], ["🇯🇴", "زيد"],
+];
+// an applicant from the lab's record { id, base, filters, name, flag }
+export function variant(def, base = APPLICANTS.find((a) => a.id === def.base)) {
+  if (!base) return null;
+  const fs = def.filters.map((k) => FILTERS[k]).filter(Boolean);
+  return {
+    id: def.id, name: def.name, flag: def.flag, lab: true, base: base.id,
+    style: `${base.style} ${fs.map((f) => f.ar).join(" و")}`,
+    about: `طوّره المختبر من أسلوب ${base.name}: ${fs.map((f) => f.ar).join(" و")}`,
+    grid: base.grid,
+    setup(b, i, cl, p, mood = {}) {
+      return fs.every((f) => f.ok(b, i, cl, mood)) ? base.setup(b, i, cl, p) : null;
+    },
+  };
+}
+// a seeded random, so a day's lab is the same if it runs twice
+function rng(seed) {
+  let x = [...String(seed)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+  return () => ((x = (x * 1664525 + 1013904223) >>> 0) / 2 ** 32);
+}
+// The day's lab: k new ideas (a base style and one or two filters, not tried before). Each is
+// interviewed; one that passes both halves of the year joins the applicants. → { tried, born: [def] }
+export function lab(series, { mood = {}, bar = 0.6, k = 8, seed = "", tried = [], used = [], from = 200 } = {}) {
+  const rand = rng(seed);
+  const bases = APPLICANTS.map((a) => a.id), fk = Object.keys(FILTERS);
+  const ideas = [];
+  for (let guard = 0; ideas.length < k && guard < 500; guard++) {
+    const base = bases[Math.floor(rand() * bases.length)];
+    const f1 = fk[Math.floor(rand() * fk.length)], f2 = rand() < 0.5 ? fk[Math.floor(rand() * fk.length)] : null;
+    const filters = [...new Set([f1, f2].filter(Boolean))].sort();
+    const key = `${base}+${filters.join("+")}`;
+    if (tried.includes(key) || ideas.some((x) => x.key === key)) continue;
+    ideas.push({ key, base, filters });
+  }
+  const free = NAMES.filter(([, n]) => !used.includes(n));
+  const born = [];
+  for (const idea of ideas) {
+    const def = { id: `lab-${idea.key}`, base: idea.base, filters: idea.filters, flag: "🧪", name: "?" };
+    const app = variant(def);
+    const iv = interview({ ...app, setup: (b, i, cl, p) => app.setup(b, i, cl, p, mood) }, series, { mood, bar, from });
+    // the harder bar: over the bar and making money on both halves
+    if (passes(iv.train, bar) && passes(iv.r, bar) && iv.r.avgR >= 0.02 && free.length) {
+      const [flag, name] = free.shift();
+      born.push({ ...def, flag, name, p: iv.p, rate: iv.r.rate, n: iv.r.n, avgR: iv.r.avgR });
+    }
+  }
+  return { tried: ideas.map((x) => x.key), born };
+}
+
+export const _test = { rsiAt, ma, atr, volRel };
