@@ -208,7 +208,11 @@ function broadcast(type, payload) {
   const msg = `event: ${type}\ndata: ${JSON.stringify(payload)}\n\n`;
   for (const res of clients) res.write(msg);
 }
-alerts.onFire((e) => broadcast("alert", e));
+alerts.onFire((e) => {
+  broadcast("alert", e);
+  // an alert marked for Telegram goes to your private chat too
+  if (e.tg) kwwatch.sendTelegram(`🔔 ${e.text}`).catch(() => {});
+});
 setInterval(() => {
   for (const res of clients) res.write(": keep-alive\n\n");
 }, 25000).unref();

@@ -77,6 +77,8 @@ export function add(input) {
     indicators: input.indicators || {},
     trigger: input.trigger || "once",
     webhook: input.webhook || "",
+    // tg: also sent to your Telegram (private chat), through the bot you connected
+    tg: !!input.tg,
     message: input.message || "",
     name: input.name || "",
     expires: input.expires ?? null,
@@ -169,6 +171,7 @@ async function fire(a, bar, price) {
     name: a.name || "",
     text,
     notify: a.notify || null,
+    tg: !!a.tg,
     price,
     barTime: bar.time,
     at: new Date().toISOString(),
