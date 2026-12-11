@@ -685,6 +685,78 @@ async function mineMoves(ms = Date.now()) {
   return ev.length;
 }
 
+// ---------- 🧮 the time to average down on your own trade ----------
+// Not a guess: two plain conditions on the daily chart. 🟡 the price reached a support (an old
+// low of the last 5 years, the closest under the price), once per support. 🟢 the bounce is
+// confirmed there: a close over the day before's high, on volume 1.2× the average or more, with
+// RSI(14) turning up from under 40. Then the new average cost for a few amounts. You decide.
+export function supportsOf(b, price, k = 4) {
+  const lows = [];
+  for (let i = 5; i < b.length - 5; i++) if (b.slice(i - 5, i + 6).every((x) => x.low >= b[i].low)) lows.push(b[i].low);
+  const out = [];
+  for (const v of lows.filter((v) => v < price * 1.02).sort((a, c) => c - a)) if (!out.some((o) => Math.abs(o - v) / o < 0.015)) out.push(Math.round(v * 100) / 100);
+  return out.slice(0, k);
+}
+const rsi14 = (cl, i) => {
+  let g = 0, l = 0;
+  for (let j = i - 13; j <= i; j++) {
+    const d = cl[j] - cl[j - 1];
+    d > 0 ? (g += d) : (l -= d);
+  }
+  return l === 0 ? 100 : 100 - 100 / (1 + g / l);
+};
+export function avgSignal(b) {
+  const i = b.length - 1, x = b[i], y = b[i - 1], cl = b.map((z) => z.close);
+  const supports = supportsOf(b.slice(0, -1), y.close);
+  const near = supports.find((s) => x.low <= s * 1.02 && x.close >= s * 0.97) ?? null;
+  const vAvg = b.slice(i - 20, i).reduce((a, z) => a + z.volume, 0) / 20;
+  const vol = vAvg > 0 ? x.volume / vAvg : 0;
+  const r = rsi14(cl, i), r0 = rsi14(cl, i - 1);
+  const confirm = near != null && x.close > y.high && vol >= 1.2 && Math.min(r, r0) < 40 && r > r0;
+  return { price: x.close, near, supports, vol, rsi: r, rsi0: r0, confirm, day: new Date(x.time * 1000).toISOString().slice(0, 10) };
+}
+// the new average for each amount (Kuwaiti dinars) bought at a price
+export function avgPlan(t, price, amounts = [3000, 5000, 8000], kd = 0.307) {
+  return amounts.map((a) => {
+    const sh = Math.floor(a / kd / price);
+    return { kd: a, shares: sh, avg: (t.qty * t.entry + sh * price) / (t.qty + sh) };
+  });
+}
+export function avgText(t, g, { cash = 41000 } = {}) {
+  const plan = avgPlan(t, g.price);
+  const sup = g.supports.slice(0, 3).map((v) => `${n2(v)}$`).join(" · ");
+  const rows = plan.map((r) => `• ${r.kd.toLocaleString("en-US")} د.ك → ${r.shares} سهم → متوسطك ${n2(r.avg)}$`).join("\n");
+  const head = g.confirm
+    ? `🟢 إشارة تعديل · ${t.code}\nالسعر ${n2(g.price)}$ ارتد من الدعم ${n2(g.near)}$: سكّر فوق قمة أمس، بسيولة ${n2(g.vol, 1)}× المعدل، وRSI طلع من ${Math.round(g.rsi0)} إلى ${Math.round(g.rsi)}.`
+    : g.near != null
+      ? `🟡 ${t.code} وصل دعم ${n2(g.near)}$ (السعر ${n2(g.price)}$)\nللحين ما في تأكيد ارتداد. أنتظر إغلاق فوق قمة أمس بسيولة عالية، وأبلغك.`
+      : `🧮 ${t.code}: ما في إشارة تعديل الحين\nالسعر ${n2(g.price)}$ · RSI ${Math.round(g.rsi)} · الدعوم تحته: ${sup || "—"}\nأبلغك أول ما يوصل دعم ويأكد الارتداد.`;
+  return [
+    head,
+    `📌 صفقتك: ${t.qty} سهم على ${n2(t.entry)}$`,
+    `لو عدّلت على ${n2(g.price)}$:\n${rows}`,
+    `(من ${cash.toLocaleString("en-US")} د.ك عندك. الإشارة شروط على الشارت، مو ضمان. المبلغ والقرار لك.)`,
+  ].join("\n\n");
+}
+async function averaging({ force = false } = {}) {
+  const list = trades.list().filter((t) => t.mine && t.market !== "kw" && t.qty > 0 && t.entry > 0);
+  const out = [];
+  st.avg ||= {};
+  for (const t of list) {
+    const b = (await getCandles(`US:${t.code}`, "1D", 1300).catch(() => ({ candles: [] }))).candles || [];
+    if (b.length < 60) continue;
+    const g = avgSignal(b);
+    const k = (x) => `${t.code}|${x}`;
+    // 🟢 once a day; 🟡 once per support level
+    const fresh = g.confirm ? !st.avg[k(g.day)] : g.near != null && !st.avg[k(`near${g.near}`)];
+    if (g.confirm) st.avg[k(g.day)] = 1;
+    else if (g.near != null) st.avg[k(`near${g.near}`)] = 1;
+    if (force || fresh) out.push(avgText(t, g));
+  }
+  save();
+  return out.join("\n\n━━━━━━━━━━\n\n");
+}
+
 // ⚡ خالد: a big purchase by a company's own chief (or Berkshire) the moment it's filed
 export function bigInsiderNew(rows, seen = {}, { since = "", min = 1e6 } = {}) {
   const top = /chief executive|\bceo\b|\bcfo\b|chief financial|\bpres|chair|\bcob\b/i;
@@ -981,6 +1053,7 @@ async function run0(name, ms) {
   if (name === "ad") return hiring.adText(st.bar || 0.6);
   if (name === "hire") return hire();
   if (name === "foreign") return foreign();
+  if (name === "avg") return averaging({ force: true });
   if (name === "hireDaily") return hireDaily();
   if (name === "econ") {
     const now = (await econ.events("this")).filter((e) => e.at > ms - 3600e3);
@@ -1365,6 +1438,12 @@ async function tick() {
     st.liveAt = Date.now();
     await live(tg).catch(() => {});
     await updateTables().catch(() => {});
+  }
+  // 🧮 after the close: is it the time to average down on your trade? (private, only when there's a signal)
+  if (work && nyMin >= 16 * 60 + 10 && nyMin < 17 * 60 && st.avgDay !== nyDates().today) {
+    st.avgDay = nyDates().today;
+    const t = await averaging().catch(() => "");
+    if (t && kwwatch.settings().telegram) await kwwatch.sendTelegram(t, null).catch(() => {});
   }
   if (every("mineAt", 2, 10)) {
     st.mineAt = Date.now();

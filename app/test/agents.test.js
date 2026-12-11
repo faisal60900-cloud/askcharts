@@ -358,3 +358,30 @@ test("🌙 the US sessions since 23-hour trading", async () => {
   assert.equal(session("Fri", 21 * 60 + 30), null); // Friday night: closed
   assert.equal(session("Sat", 3 * 60), null);
 });
+
+test("🧮 the time to average down: a support, then a confirmed bounce", async () => {
+  const { avgSignal, avgPlan, avgText, supportsOf } = await import("../lib/agents.js");
+  const day = (i) => Math.floor(Date.UTC(2025, 0, 1) / 1000) + i * 86400;
+  const bar = (i, o, h, l, c, v = 1000) => ({ time: day(i), open: o, high: h, low: l, close: c, volume: v });
+  // a low at 50 long ago, a rise, then a slide back to it
+  const b = [];
+  for (let i = 0; i < 40; i++) b.push(bar(i, 60 - i * 0.25, 61 - i * 0.25, 59 - i * 0.25, 60 - i * 0.25));
+  b.push(bar(40, 50.5, 51, 50, 50.6));
+  for (let i = 41; i < 80; i++) b.push(bar(i, 51 + (i - 41), 52 + (i - 41), 50.5 + (i - 41), 51.5 + (i - 41)));
+  for (let i = 80; i < 100; i++) b.push(bar(i, 90 - (i - 80) * 2, 91 - (i - 80) * 2, 88.5 - (i - 80) * 2, 89 - (i - 80) * 2));
+  assert.deepEqual(supportsOf(b, 60), [49.25]);
+  // the day it bounces off 50: over yesterday's high, on heavy volume
+  b.push(bar(100, 50.2, 54, 50.1, 53.5, 2500));
+  const g = avgSignal(b);
+  assert.equal(g.near, 49.25);
+  assert.equal(g.confirm, true);
+  const plan = avgPlan({ qty: 493, entry: 65.83 }, 53.5);
+  assert.equal(plan[0].kd, 3000);
+  assert.ok(plan[2].avg < plan[0].avg && plan[0].avg < 65.83);
+  assert.match(avgText({ code: "UBER", qty: 493, entry: 65.83 }, g), /🟢 إشارة تعديل · UBER/);
+  // no bounce yet: just at the support
+  b[b.length - 1] = bar(100, 50.8, 51, 50.1, 50.3, 900);
+  const h = avgSignal(b);
+  assert.equal(h.confirm, false);
+  assert.match(avgText({ code: "UBER", qty: 493, entry: 65.83 }, h), /🟡 UBER وصل دعم 49.25\$/);
+});
