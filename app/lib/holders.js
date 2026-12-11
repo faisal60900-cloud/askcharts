@@ -26,11 +26,42 @@ export function parseInsiders(html) {
     .map((c) => ({ filed: c[C.filed].slice(0, 10), date: c[C.date].slice(0, 10), code: c[C.code], who: c[C.who], title: c[C.title], type: c[C.type], price: num(c[C.price]), qty: Math.abs(num(c[C.qty])), own: c[C.own], value: Math.abs(num(c[C.value])) }))
     .filter((r) => r.code && /^[PS]/.test(r.type));
 }
+// From SEC EDGAR itself (Form 4, the filing each insider makes within two business days): the
+// company's latest Form 4s, each one's XML read once (kept), the buys (P) and sells (S) only.
+export function parseForm4(xml, filed = "") {
+  const g = (t, src = xml) => src.match(new RegExp(`<${t}>\\s*(?:<value>)?\\s*([^<]*?)\\s*(?:</value>)?\\s*</${t}>`))?.[1]?.trim() || "";
+  const who = g("rptOwnerName");
+  const title = [g("officerTitle"), g("isDirector") === "1" || g("isDirector") === "true" ? "Director" : "", g("isTenPercentOwner") === "1" || g("isTenPercentOwner") === "true" ? "10%" : ""].filter(Boolean).join(", ");
+  const code = g("issuerTradingSymbol").toUpperCase();
+  const plan = /10b5-1/i.test(xml);
+  return [...String(xml).matchAll(/<nonDerivativeTransaction>([\s\S]*?)<\/nonDerivativeTransaction>/g)]
+    .map((m) => {
+      const t = m[1];
+      const tc = g("transactionCode", t), qty = Number(g("transactionShares", t)) || 0, price = Number(g("transactionPricePerShare", t)) || 0;
+      return { filed, date: g("transactionDate", t).slice(0, 10), code, who, title, type: tc === "P" ? "P - Purchase" : tc === "S" ? `S - Sale${plan ? " (10b5-1 plan)" : ""}` : tc, price, qty, own: "", value: qty * price };
+    })
+    .filter((r) => /^[PS]/.test(r.type) && r.qty > 0);
+}
+const form4Cache = new Map();
 export async function insiders(code) {
-  const url = `http://openinsider.com/screener?s=${encodeURIComponent(code)}&fd=90&xp=1&xs=1&cnt=60`;
+  const cik = await cikOf(code);
+  if (!cik) return [];
+  const url = `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${cik}&type=4&dateb=&owner=include&count=20&output=atom`;
   const res = await fetch(url, { headers: UA, signal: AbortSignal.timeout(20000) });
-  if (!res.ok) throw new Error(`openinsider ${res.status}`);
-  return parseInsiders(await res.text());
+  if (!res.ok) throw new Error(`sec ${res.status}`);
+  const since = new Date(Date.now() - 90 * 86400e3).toISOString().slice(0, 10);
+  const out = [];
+  for (const e of parseAtom(await res.text()).filter((e) => /^4/.test(e.form) && e.date >= since).slice(0, 15)) {
+    if (!form4Cache.has(e.link)) {
+      const dir = e.link.replace(/\/[^/]*-index\.html?$/, "");
+      const idx = await fetch(`${dir}/index.json`, { headers: UA, signal: AbortSignal.timeout(20000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      const xmlName = idx?.directory?.item?.map((i) => i.name).find((n) => /\.xml$/i.test(n));
+      const xml = xmlName ? await fetch(`${dir}/${xmlName}`, { headers: UA, signal: AbortSignal.timeout(20000) }).then((r) => (r.ok ? r.text() : "")).catch(() => "") : "";
+      form4Cache.set(e.link, xml ? parseForm4(xml, e.date) : []);
+    }
+    out.push(...form4Cache.get(e.link));
+  }
+  return out;
 }
 
 // ---- 🏦 funds over 5%: Schedule 13D/13G filed about the company ----

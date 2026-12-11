@@ -33,3 +33,12 @@ test("only what's new, and the first look only learns", async () => {
   assert.deepEqual(await h.check(["UBER"], seen, f), {});
   assert.match(h.text("UBER", out.UBER, { price: 60.5 }), /👁️ جديد في UBER[\s\S]*اشترى/);
 });
+
+test("👔 a Form 4 from EDGAR: the buys and sells", () => {
+  const xml = `<ownershipDocument><issuer><issuerTradingSymbol>uber</issuerTradingSymbol></issuer><reportingOwner><reportingOwnerId><rptOwnerName>Khosrowshahi Dara</rptOwnerName></reportingOwnerId><reportingOwnerRelationship><isDirector>1</isDirector><officerTitle>CEO</officerTitle></reportingOwnerRelationship></reportingOwner><nonDerivativeTable><nonDerivativeTransaction><transactionDate><value>2026-12-10</value></transactionDate><transactionCoding><transactionCode>P</transactionCode></transactionCoding><transactionAmounts><transactionShares><value>50000</value></transactionShares><transactionPricePerShare><value>60.5</value></transactionPricePerShare></transactionAmounts></nonDerivativeTransaction><nonDerivativeTransaction><transactionDate><value>2026-12-10</value></transactionDate><transactionCoding><transactionCode>M</transactionCode></transactionCoding><transactionAmounts><transactionShares><value>100</value></transactionShares><transactionPricePerShare><value>0</value></transactionPricePerShare></transactionAmounts></nonDerivativeTransaction></nonDerivativeTable></ownershipDocument>`;
+  const r = h.parseForm4(xml, "2026-12-11");
+  assert.equal(r.length, 1);
+  assert.equal(r[0].code, "UBER");
+  assert.equal(r[0].value, 3025000);
+  assert.match(h.insiderLine(r[0]), /🟢 الرئيس التنفيذي \(Khosrowshahi Dara\) اشترى 50,000 سهم على 60.50\$/);
+});
