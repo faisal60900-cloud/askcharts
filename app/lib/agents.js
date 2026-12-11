@@ -19,6 +19,7 @@ import * as learn from "./learn.js";
 import * as capitol from "./capitol.js";
 import * as econ from "./econ.js";
 import * as hiring from "./hiring.js";
+import * as holders from "./holders.js";
 import { write, ANALYST } from "./ai-write.js";
 import { nasdaqEarnings, nasdaqSurprise, nasdaqLiveQuotes, getCandles, nasdaqScreener } from "./providers.js";
 import { news as newsOf } from "./market-info.js";
@@ -738,6 +739,16 @@ export function avgText(t, g, { cash = 41000 } = {}) {
     `(من ${cash.toLocaleString("en-US")} د.ك عندك. الإشارة شروط على الشارت، مو ضمان. المبلغ والقرار لك.)`,
   ].join("\n\n");
 }
+async function watchHolders() {
+  const codes = [...new Set([...trades.list().filter((t) => t.mine && t.market !== "kw").map((t) => t.code), ...usflow.follow()])];
+  if (!codes.length) return 0;
+  st.holders ||= {};
+  const found = await holders.check(codes, st.holders);
+  save();
+  const q = Object.keys(found).length ? await nasdaqLiveQuotes(Object.keys(found), "stocks").catch(() => ({})) : {};
+  for (const [code, ev] of Object.entries(found)) if (kwwatch.settings().telegram) await kwwatch.sendTelegram(holders.text(code, ev, { price: q[code]?.price }), "us").catch(() => {});
+  return Object.keys(found).length;
+}
 async function averaging({ force = false } = {}) {
   const list = trades.list().filter((t) => t.mine && t.market !== "kw" && t.qty > 0 && t.entry > 0);
   const out = [];
@@ -1054,6 +1065,10 @@ async function run0(name, ms) {
   if (name === "hire") return hire();
   if (name === "foreign") return foreign();
   if (name === "avg") return averaging({ force: true });
+  if (name === "holders") {
+    const n = await watchHolders();
+    return n ? `👁️ وصلتك ${n} تنبيهات جديدة.` : "👁️ ما في جديد: لا شراء ولا بيع من داخل الشركات، ولا صناديق جديدة فوق 5%.";
+  }
   if (name === "hireDaily") return hireDaily();
   if (name === "econ") {
     const now = (await econ.events("this")).filter((e) => e.at > ms - 3600e3);
@@ -1438,6 +1453,11 @@ async function tick() {
     st.liveAt = Date.now();
     await live(tg).catch(() => {});
     await updateTables().catch(() => {});
+  }
+  // 👁️ your stocks and the followed ones: a new insider buy or sell, a fund over 5% (hourly, 6:00–20:00 New York)
+  if (work && nyMin >= 6 * 60 && nyMin < 20 * 60 && Date.now() - (st.holdAt || 0) >= 60 * 60e3) {
+    st.holdAt = Date.now();
+    await watchHolders().catch(() => {});
   }
   // 🧮 after the close: is it the time to average down on your trade? (private, only when there's a signal)
   if (work && nyMin >= 16 * 60 + 10 && nyMin < 17 * 60 && st.avgDay !== nyDates().today) {

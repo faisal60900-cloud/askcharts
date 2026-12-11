@@ -387,12 +387,14 @@ export function matchOf(code, en = "") {
   const parts = [word && code.length < 3 ? null : code, word].filter(Boolean);
   return new RegExp(`\\b(${parts.map(esc).join("|")})\\b`, "i");
 }
+const RATING = /upgrad|downgrad|price target|initiat(es|ed) coverage|reiterat|overweight|underweight|outperform|underperform|(buy|sell|hold|neutral) rating|cuts? (its )?target|raises? (its )?target/i;
 export async function newsCheck() {
   const since = Date.now() - 5 * 86400e3;
   let sent = 0;
   // the stocks followed closely (lib/usflow.js) always get their news, every half hour
   const NAMES = { UBER: "Uber", ORCL: "Oracle", NVDA: "Nvidia", INTC: "Intel", GOOGL: "Alphabet|Google", AMZN: "Amazon", MSFT: "Microsoft", META: "Meta", AAPL: "Apple", TSLA: "Tesla" };
-  const followed = Object.fromEntries(usflow.follow().map((c) => [c, { symbol: `US:${c}`, en: (NAMES[c] || c).split("|")[0], match: new RegExp(`\\b(${c}|${NAMES[c] || c})\\b`, "i"), since: Date.now() - 86400e3, keep: true, newsDay: null }]));
+  // and your own trades, always
+  const followed = Object.fromEntries([...new Set([...usflow.follow(), ...trades.list("us").filter((t) => t.mine).map((t) => t.code)])].map((c) => [c, { symbol: `US:${c}`, en: (NAMES[c] || c).split("|")[0], match: new RegExp(`\\b(${c}|${NAMES[c] || c})\\b`, "i"), since: Date.now() - 86400e3, keep: true, newsDay: null }]));
   for (const [code, w] of Object.entries({ ...state.watched, ...followed })) {
     if (!w.keep && w.since < since) {
       delete state.watched[code];
@@ -419,7 +421,9 @@ export async function newsCheck() {
     const q = q0;
     const px = q?.price > 0 ? `💵 السعر الحين: ${q.price.toLocaleString("en-US", { maximumFractionDigits: 2 })}$${Number.isFinite(q.changePct) ? ` (${q.changePct > 0 ? "+" : ""}${q.changePct.toFixed(1)}% اليوم)` : ""}` : "";
     await sharia.keep([code], (c) => c).catch(() => {});
-    await send([`📰 أخبار ${code} (${w.en})${sharia.tag(code) ? ` · ${sharia.tag(code)}` : ""}`, px, ar || items.map((h) => `• ${h.title}`).join("\n"), items.map((h) => h.url).join("\n")].filter(Boolean).join("\n\n"), { symbol: w.symbol, name: "" });
+    // 📊 an analyst's rating change (upgrade, downgrade, a new target) is flagged at the top
+    const rating = items.some((h) => RATING.test(`${h.title} ${h.summary || ""}`));
+    await send([`${rating ? "📊 تصنيف محللين جديد · " : ""}📰 أخبار ${code} (${w.en})${sharia.tag(code) ? ` · ${sharia.tag(code)}` : ""}`, px, ar || items.map((h) => `• ${h.title}`).join("\n"), items.map((h) => h.url).join("\n")].filter(Boolean).join("\n\n"), { symbol: w.symbol, name: "" });
     sent += items.length;
   }
   for (const [u, at] of Object.entries(state.newsSeen)) if (Date.now() - at > 14 * 86400e3) delete state.newsSeen[u];
