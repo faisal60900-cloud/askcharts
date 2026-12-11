@@ -323,7 +323,24 @@ test("📅 today's picks: how many reached the target today", async () => {
   const t = todayText(rows, "2026-12-02");
   assert.match(t, /4 توصية · ✅ 1 حققت الهدف · ❌ 1 ضربت الوقف · ⏳ 1 شغالة · ⛔ 1 ما دخلت/);
   assert.match(t, /نجح اليوم: 1 من 3 دخلت = 33%/);
-  assert.match(t, /سالم: AAA 🎯 · BBB 🛑/);
+  assert.match(t, /سالم \[درجة C · 50%\]: AAA 🎯 · BBB 🛑/);
   assert.doesNotMatch(t, /OLD/);
   assert.match(todayText([], "2026-12-02"), /ما في توصيات جديدة/);
+});
+
+test("📋 an analyst's table: every pick with its targets and where it stands", async () => {
+  const { tableText, grade } = await import("../lib/agents.js");
+  const picks = [
+    { agent: "tech", code: "AAA", day: "2026-12-11", price: 10, entry: 10, stop: 9, t1: 11, targets: [11, 12, 13] },
+    { agent: "tech", code: "BBB", day: "2026-12-11", price: 20, entry: 20, stop: 19, t1: 21, targets: [21, 22] },
+    { agent: "tech", code: "CCC", day: "2026-12-11", price: 30, entry: 31, stop: 29, t1: 33, targets: [33] },
+  ];
+  const t = tableText("tech", picks, { quotes: { AAA: { price: 12.2 }, BBB: { price: 18.9 }, CCC: { price: 30.5 } }, today: "2026-12-11", record: { w: 6, n: 10, rate: 0.6 } });
+  assert.match(t, /جدول توصيات 📈 سالم/);
+  assert.match(t, /سجله الحقيقي: 6 من 10 \(60%\)/);
+  assert.match(t, /1\) AAA · دخول 10\$ · 🛑 9\$\n   🎯 11\$ ✅ \| 12\$ ✅ \| 13\$ ⏳\n   ✅ حقق الهدف الثاني/);
+  assert.match(t, /2\) BBB[\s\S]*🛑 ضرب الوقف/);
+  assert.match(t, /3\) CCC[\s\S]*⏳ ما وصل الدخول/);
+  assert.equal(grade(0.85, 4), "[درجة A+ · 85%]");
+  assert.equal(grade(null, 0), "(ما بدت)");
 });

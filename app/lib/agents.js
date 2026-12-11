@@ -548,6 +548,58 @@ export function liveEvents(picks, { quotes = {}, buys = {}, recent = {} } = {}, 
   return ev;
 }
 
+// ---------- 📋 each analyst's table: today's picks, one line each, updated as they move ----------
+// One Telegram message per analyst a day, edited as targets are hit (no new message each time):
+// his name, his real record, every pick of the day with its entry, targets and stop, and where it stands.
+export function tableText(agent, picks, { quotes = {}, mem = {}, today, record = null } = {}) {
+  const a = AGENTS[agent] || { icon: "👤", name: agent, ar: "" };
+  const rows = picks.map((p, i) => {
+    const q = quotes[p.code];
+    const px = q?.price > 0 ? q.price : null;
+    const entry = p.entry || (p.lo && p.hi ? (p.lo + p.hi) / 2 : p.price);
+    const R = p.t1 && entry > 0 && p.stop ? p.t1 - entry : 0;
+    const T = (p.targets?.length ? p.targets : R > 0 ? [p.t1, p.t1 + R, p.t1 + 2 * R].map((v) => Math.round(v * 100) / 100) : [p.t1]).filter((v) => v > 0);
+    const key = (k) => mem[`${p.agent}|${p.code}|${p.day}|${k}`];
+    const hit = T.reduce((n, _, j) => (key(`t${j + 1}`) || (px && px >= T[j]) ? j + 1 : n), 0);
+    const stopped = !hit && (key("stop") || (px && p.stop && px <= p.stop));
+    const started = hit || stopped || (px && (p.entry ? px >= p.entry : p.lo ? px >= p.lo : true));
+    const status = stopped ? "🛑 ضرب الوقف" : hit === T.length && T.length ? "🎉 حقق كل الأهداف" : hit ? `✅ حقق الهدف ${ORD[hit - 1] || hit}${key("back") ? " ثم رجع للدخول" : ""}` : started ? "🟢 شغالة" : "⏳ ما وصل الدخول";
+    const tg = T.map((t, j) => `${n2(t)}$ ${j < hit ? "✅" : "⏳"}`).join(" | ");
+    const move = px && entry > 0 ? ` · الحين ${n2(px)}$ (${px >= entry ? "+" : ""}${n2(((px - entry) / entry) * 100, 1)}%)` : "";
+    return `${i + 1}) ${p.code} · دخول ${n2(entry)}$ · 🛑 ${p.stop ? `${n2(p.stop)}$` : "—"}\n   🎯 ${tg || "—"}\n   ${status}${move}`;
+  });
+  const done = picks.length;
+  return [
+    `📋 جدول توصيات ${a.icon} ${a.name}${a.ar ? ` · ${a.ar}` : ""}`,
+    `📅 ${today}${record?.n ? ` · 🏆 سجله الحقيقي: ${record.w} من ${record.n} (${Math.round(record.rate * 100)}%)` : ""}`,
+    rows.join("\n\n") || "ما في توصيات اليوم.",
+    `(${done} ${done === 1 ? "توصية" : "توصيات"} · يتحدث تلقائيًا · تحليل، مو توصية، والقرار لك)`,
+  ].join("\n\n");
+}
+async function updateTables(ms = Date.now()) {
+  if (!kwwatch.settings().telegram) return 0;
+  const today = nyDates(ms).today;
+  const todays = (st.picks || []).filter((p) => p.day === today && AGENTS[p.agent] && p.stop > 0 && p.t1 > 0);
+  if (!todays.length) return 0;
+  const quotes = await nasdaqLiveQuotes([...new Set(todays.map((p) => p.code))], "stocks").catch(() => ({}));
+  st.tables = Object.fromEntries(Object.entries(st.tables || {}).filter(([k]) => k.split("|")[1] >= today));
+  let n = 0;
+  for (const agent of [...new Set(todays.map((p) => p.agent))]) {
+    const key = `${agent}|${today}`;
+    const text = tableText(agent, todays.filter((p) => p.agent === agent), { quotes, mem: st.live || {}, today, record: learn.recent(agent, 20) });
+    const t = st.tables[key];
+    if (t?.text === text) continue;
+    try {
+      if (t?.sent) await kwwatch.editTelegram(t.sent, text);
+      else st.tables[key] = { sent: await kwwatch.sendTelegram(text, "us") };
+      st.tables[key].text = text;
+      n++;
+    } catch {}
+  }
+  save();
+  return n;
+}
+
 // the picks still followed: the analysts', and Khaled's and Noura's with levels, from the last 5 business days
 export function followedPicks(picks, today, on = {}) {
   const d = new Date(`${today}T12:00:00Z`);
@@ -1123,6 +1175,12 @@ hiredIntoTeam();
 // target, hit the stop, did neither, are still running, or never triggered; today's hits; and the
 // learned record. rows: from learn.score.
 // 📅 today's picks only: how many reached their target today, hit the stop, still running, or never started
+// 👩‍💼 مريم's grade for the day: A+ (80% and over of the picks that started), A, B, C, D
+export function grade(rate, n) {
+  if (rate == null || !n) return "(ما بدت)";
+  const g = rate >= 0.8 ? "A+" : rate >= 0.7 ? "A" : rate >= 0.6 ? "B" : rate >= 0.5 ? "C" : "D";
+  return `[درجة ${g} · ${Math.round(rate * 100)}%]`;
+}
 export function todayText(rows, today) {
   const list = rows.filter((r) => r.day === today);
   if (!list.length) return "📅 توصيات اليوم: ما في توصيات جديدة اليوم.";
@@ -1134,7 +1192,8 @@ export function todayText(rows, today) {
     started ? `🏆 نجح اليوم: ${w} من ${started} دخلت = ${Math.round((w / started) * 100)}%` : "",
     ags.map((k) => {
       const m = list.filter((r) => r.agent === k);
-      return `${AGENTS[k].icon} ${AGENTS[k].name}: ${m.map((r) => `${r.code} ${{ win: "🎯", loss: "🛑", none: "⛔", open: "⏳", flat: "⏳" }[r.res] || "⏳"}`).join(" · ")}`;
+      const st2 = m.filter((r) => r.res !== "none").length, w2 = m.filter((r) => r.res === "win").length;
+      return `${AGENTS[k].icon} ${AGENTS[k].name} ${grade(st2 ? w2 / st2 : null, st2)}: ${m.map((r) => `${r.code} ${{ win: "🎯", loss: "🛑", none: "⛔", open: "⏳", flat: "⏳" }[r.res] || "⏳"}`).join(" · ")}`;
     }).join("\n"),
     "🎯 حقق الهدف · 🛑 ضرب الوقف · ⏳ شغالة · ⛔ ما وصل سعر الدخول",
   ].filter(Boolean).join("\n");
@@ -1278,6 +1337,8 @@ async function tick() {
     }
     keep(name, text);
     if (text && kwwatch.settings().telegram) await kwwatch.sendTelegram(text.length > 3900 ? text.slice(0, 3890) + "…" : text, marketOf(name)).catch(() => {});
+    // 📋 the analysts' tables: a new pick joins its analyst's table right after his report
+    if (["tech", "momentum", "insiders", "earn", "earnpre", "foreign", "close"].includes(name)) await updateTables().catch(() => {});
   }
   // any time in the session: the picks that confirm (every 5 minutes), and the big insider buys (every 30)
   const n = parts(Date.now(), NY);
@@ -1287,6 +1348,7 @@ async function tick() {
   if (work && nyMin >= 9 * 60 + 35 && nyMin < 16 * 60 && Date.now() - (st.liveAt || 0) >= 5 * 60e3) {
     st.liveAt = Date.now();
     await live(tg).catch(() => {});
+    await updateTables().catch(() => {});
   }
   if (work && nyMin >= 9 * 60 + 30 && nyMin < 16 * 60 && Date.now() - (st.mineAt || 0) >= 2 * 60e3) {
     st.mineAt = Date.now();

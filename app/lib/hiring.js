@@ -266,6 +266,65 @@ export const APPLICANTS = [
       return tgtStop(cl, i, a, p);
     },
   },
+  // ---- from the well-known open strategies (GitHub, TradingView) ----
+  {
+    id: "soren", name: "سورين", flag: "🇩🇰", style: "قوة الشمعة الداخلية (IBS)",
+    about: "من استراتيجيات GitHub المشهورة: يشتري السهم الصاعد لما يسكّر قرب قاع يومه (IBS تحت 0.2)",
+    grid: { ibs: [0.2, 0.1], tgt: [0.5, 1], stop: [2, 3], mkt: ["any", "up"] },
+    setup(b, i, cl, p) {
+      const m200 = ma(cl, i, 200), a = atr(b, i), x = b[i];
+      if (!m200 || !a || cl[i] <= m200 || !(x.high > x.low) || (x.close - x.low) / (x.high - x.low) >= p.ibs) return null;
+      return tgtStop(cl, i, a, p);
+    },
+  },
+  {
+    id: "mateo", name: "ماتيو", flag: "🇺🇾", style: "الماكد مع RSI",
+    about: "من استراتيجيات Freqtrade: يدخل لما الماكد يقطع لفوق وRSI بين 40 و55، والسهم فوق متوسط 200",
+    grid: { tgt: [0.5, 1, 1.5], stop: [1.5, 2, 3], mkt: ["any", "up"] },
+    setup(b, i, cl, p) {
+      const a = atr(b, i), m200 = ma(cl, i, 200);
+      if (!a || !m200 || cl[i] <= m200 || i < 60) return null;
+      const r = rsiAt(cl, i, 14);
+      if (r < 40 || r > 55 || r <= rsiAt(cl, i - 1, 14)) return null;
+      const ema = (arr, n) => arr.reduce((e, v, k) => (k ? e + (2 / (n + 1)) * (v - e) : v), 0);
+      const macdAt = (k) => ema(cl.slice(k - 59, k + 1), 12) - ema(cl.slice(k - 59, k + 1), 26);
+      const m = [];
+      for (let k = i - 9; k <= i; k++) m.push(macdAt(k));
+      if (!(m.at(-1) > ema(m, 9) && m.at(-2) <= ema(m.slice(0, -1), 9))) return null;
+      return tgtStop(cl, i, a, p);
+    },
+  },
+  {
+    id: "gunnar", name: "غونار", flag: "🇮🇸", style: "ارتداد الثلاثاء (Turnaround Tuesday)",
+    about: "فكرة مشهورة: السهم الصاعد اللي ينزل يوم الاثنين، يشتريه على افتتاح الثلاثاء",
+    grid: { tgt: [0.5, 1], stop: [2, 3], mkt: ["any", "up"] },
+    setup(b, i, cl, p) {
+      const a = atr(b, i), m200 = ma(cl, i, 200);
+      if (!a || !m200 || cl[i] <= m200 || new Date(b[i].time * 1000).getUTCDay() !== 1 || cl[i] >= cl[i - 1] * 0.99) return null;
+      return tgtStop(cl, i, a, p);
+    },
+  },
+  {
+    id: "ivan", name: "إيفان", flag: "🇭🇷", style: "انقلاب السوبرترند",
+    about: "من استراتيجيات GitHub: يدخل أول ما يقلب مؤشر السوبرترند (ATR 10 × 3) لصاعد",
+    grid: { tgt: [1, 1.5, 2], stop: [1.5, 2, 3], mkt: ["any", "up"] },
+    setup(b, i, cl, p) {
+      const a = atr(b, i);
+      if (!a || i < 30) return null;
+      // the supertrend's direction, walked over the last 30 bars
+      let up = true, lo = 0, hi = Infinity, was = true;
+      for (let k = i - 29; k <= i; k++) {
+        const m = (b[k].high + b[k].low) / 2, A = atr(b, k, 10) || a;
+        const bl = m - 3 * A, bu = m + 3 * A;
+        lo = cl[k - 1] > lo ? Math.max(bl, lo) : bl;
+        hi = cl[k - 1] < hi ? Math.min(bu, hi) : bu;
+        was = up;
+        up = up ? cl[k] >= lo : cl[k] > hi;
+      }
+      if (!(up && !was)) return null;
+      return tgtStop(cl, i, a, p);
+    },
+  },
 ];
 // every combination of a style's settings
 export function combos(grid = {}) {
