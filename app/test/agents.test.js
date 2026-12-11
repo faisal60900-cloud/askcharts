@@ -344,3 +344,17 @@ test("📋 an analyst's table: every pick with its targets and where it stands",
   assert.equal(grade(0.85, 4), "[درجة A+ · 85%]");
   assert.equal(grade(null, 0), "(ما بدت)");
 });
+
+test("🌙 the US sessions since 23-hour trading", async () => {
+  const { session } = await import("../lib/agents.js");
+  assert.equal(session("Wed", 10 * 60), "regular");
+  assert.equal(session("Wed", 5 * 60), "extended"); // before the bell
+  assert.equal(session("Wed", 18 * 60), "extended"); // after the bell
+  assert.equal(session("Wed", 20 * 60 + 30), null); // the pause
+  assert.equal(session("Wed", 23 * 60), "extended"); // overnight
+  assert.equal(session("Thu", 2 * 60), "extended");
+  assert.equal(session("Sun", 22 * 60), "extended"); // Sunday night opens the week
+  assert.equal(session("Sun", 12 * 60), null);
+  assert.equal(session("Fri", 21 * 60 + 30), null); // Friday night: closed
+  assert.equal(session("Sat", 3 * 60), null);
+});

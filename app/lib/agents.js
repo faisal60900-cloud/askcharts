@@ -548,6 +548,16 @@ export function liveEvents(picks, { quotes = {}, buys = {}, recent = {} } = {}, 
   return ev;
 }
 
+// the US session at a New York weekday and minute: "regular" (9:30–16:00), "extended" (before and
+// after the bell, and overnight), or null (the 20:00–21:00 pause, and the weekend)
+export function session(weekday, m) {
+  const wk = ["Mon", "Tue", "Wed", "Thu", "Fri"].includes(weekday);
+  if (wk && m >= 570 && m < 960) return "regular";
+  if (wk && m >= 240 && m < 1200) return "extended";
+  if (m >= 1260 && ["Sun", "Mon", "Tue", "Wed", "Thu"].includes(weekday)) return "extended";
+  if (m < 240 && wk) return "extended";
+  return null;
+}
 // ---------- 📋 each analyst's table: today's picks, one line each, updated as they move ----------
 // One Telegram message per analyst a day, edited as targets are hit (no new message each time):
 // his name, his real record, every pick of the day with its entry, targets and stop, and where it stands.
@@ -1345,12 +1355,18 @@ async function tick() {
   const nyMin = Number(n.hour) * 60 + Number(n.minute);
   const work = !["Sat", "Sun"].includes(n.weekday);
   const tg = (t) => (kwwatch.settings().telegram ? kwwatch.sendTelegram(t.length > 3900 ? t.slice(0, 3890) + "…" : t, "us").catch(() => {}) : null);
-  if (work && nyMin >= 9 * 60 + 35 && nyMin < 16 * 60 && Date.now() - (st.liveAt || 0) >= 5 * 60e3) {
+  // 🌙 since 6 December 2026 US stocks trade 23 hours on weekdays (Nasdaq and NYSE Arca): before the
+  // open from 4:00, after the close to 20:00, and overnight 21:00–4:00 New York (Sunday to Thursday
+  // nights). The targets, stops and your trades are watched in all of them: every 5 minutes in the
+  // regular session, every 15 outside it (thin trading; the prices move less often).
+  const sess = session(n.weekday, nyMin);
+  const every = (k, reg, ext) => sess && Date.now() - (st[k] || 0) >= (sess === "regular" ? reg : ext) * 60e3;
+  if (every("liveAt", 5, 15) && !(sess === "regular" && nyMin < 9 * 60 + 35)) {
     st.liveAt = Date.now();
     await live(tg).catch(() => {});
     await updateTables().catch(() => {});
   }
-  if (work && nyMin >= 9 * 60 + 30 && nyMin < 16 * 60 && Date.now() - (st.mineAt || 0) >= 2 * 60e3) {
+  if (every("mineAt", 2, 10)) {
     st.mineAt = Date.now();
     await mineMoves().catch(() => {});
   }
