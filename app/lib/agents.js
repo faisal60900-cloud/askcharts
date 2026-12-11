@@ -1067,7 +1067,8 @@ async function run0(name, ms) {
   if (name === "avg") return averaging({ force: true });
   if (name === "holders") {
     const n = await watchHolders();
-    return n ? `👁️ وصلتك ${n} تنبيهات جديدة.` : "👁️ ما في جديد: لا شراء ولا بيع من داخل الشركات، ولا صناديق جديدة فوق 5%.";
+    const k = Object.keys(st.holders || {});
+    return `${n ? `👁️ وصلتك ${n} تنبيهات جديدة.` : "👁️ ما في جديد: لا شراء ولا بيع من داخل الشركات، ولا صناديق جديدة فوق 5%."}\n(أتابع: ${k.filter((x) => x.startsWith("first|")).map((x) => x.slice(6)).join("، ")} · ${k.filter((x) => x.startsWith("i|")).length} عملية مدراء و${k.filter((x) => x.startsWith("f|")).length} إفصاح صناديق محفوظة)`;
   }
   if (name === "hireDaily") return hireDaily();
   if (name === "econ") {
