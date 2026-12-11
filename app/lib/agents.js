@@ -53,6 +53,7 @@ export const settings = () => ({
   fired: st.fired || {},
   picks: (st.picks || []).slice(-40).reverse(),
   ar: st.ar || {},
+  hired: st.hired || [],
 });
 function keep(name, text) {
   if (!text) return;
@@ -985,22 +986,54 @@ async function hire({ lab = false } = {}) {
     st.lab.defs.push(...L.born);
     st.labBorn = L.born;
   }
-  const before = new Set((st.hired || []).map((h) => h.id));
+  const prev = new Map((st.hired || []).map((h) => [h.id, h]));
+  const before = new Set(prev.keys());
   const results = applicants().map((a) => {
     const iv = hiring.interview(a, series, { mood, bar });
     // the real record decides too: 15 picks or more and under 50% won, he goes
     const live = learn.recent(a.id, 20);
-    return { a, p: iv.p, r: { ...iv.r, train: iv.train }, fired: before.has(a.id) && live.n >= 15 && live.rate < 0.5 };
+    return { a, p: iv.p, r: { ...iv.r, train: iv.train }, live, fired: before.has(a.id) && live.n >= 15 && live.rate < 0.5 };
   });
   // a lab analyst who fails 10 interviews in a row leaves the applicants
   for (const x of results) if (x.a.lab) st.lab.fails[x.a.id] = hiring.passes(x.r, bar) ? 0 : (st.lab.fails[x.a.id] || 0) + 1;
   st.lab.defs = st.lab.defs.filter((d) => (st.lab.fails[d.id] || 0) < 10 || (st.hired || []).some((h) => h.id === d.id));
   st.exams = { at: nyDates().today, bar, stocks: series.length, rows: results.map(({ a, p, r }) => ({ id: a.id, name: a.name, p, n: r.n, rate: r.rate, avgR: r.avgR })) };
-  st.hired = results.filter((x) => hiring.passes(x.r, bar) && !x.fired).map((x) => ({ id: x.a.id, p: x.p, rate: x.r.rate, n: x.r.n, at: st.exams.at }));
+  // 👥 who stays: everyone who passed today; a team member who failed today's interview keeps his
+  // place (with the settings he was hired with) unless he failed 5 in a row; anyone whose real
+  // record fell under 50% goes. And there are always 2 or more: the best by their real record
+  // first (their test while they have under 10 real picks).
+  st.hireFails = st.hireFails || {};
+  const ok = (x) => hiring.passes(x.r, bar) && !x.fired;
+  const team = [];
+  for (const x of results) {
+    if (x.fired) continue;
+    if (ok(x)) {
+      st.hireFails[x.a.id] = 0;
+      team.push({ id: x.a.id, p: x.p, rate: x.r.rate, n: x.r.n, at: prev.get(x.a.id)?.at || st.exams.at });
+    } else if (prev.has(x.a.id)) {
+      st.hireFails[x.a.id] = (st.hireFails[x.a.id] || 0) + 1;
+      if (st.hireFails[x.a.id] < 5) team.push({ ...prev.get(x.a.id), warn: st.hireFails[x.a.id] });
+    }
+  }
+  const real = (x) => (x.live.n >= 10 ? x.live.rate : null);
+  const rank = (x) => (x.r.avgR > 0 ? 1 : 0) + (real(x) ?? x.r.rate ?? 0);
+  for (const x of [...results].filter((x) => !x.fired && !team.some((h) => h.id === x.a.id)).sort((a, b) => rank(b) - rank(a))) {
+    if (team.length >= 2) break;
+    team.push({ id: x.a.id, p: x.p, rate: x.r.rate, n: x.r.n, at: st.exams.at, filler: true });
+  }
+  // ⭐ the core two: the best real records (or tests) on the team
+  const byId = Object.fromEntries(results.map((x) => [x.a.id, x]));
+  const core = [...team].sort((a, b) => rank(byId[b.id] || { r: {}, live: {} }) - rank(byId[a.id] || { r: {}, live: {} })).slice(0, 2).map((h) => h.id);
+  st.hired = team.map((h) => ({ ...h, core: core.includes(h.id) }));
   const fired = [...before].filter((id) => !st.hired.some((h) => h.id === id)).map((id) => applicant(id)?.name || id);
   save();
   hiredIntoTeam();
-  return `${hiring.resultsText(results, bar, { born: st.labBorn, fired })}\n\n(${series.length} سهم، آخر سنة)${st.hired.length ? "\n\nالفريق الأجنبي يرسل توصياته كل يوم قبل الافتتاح (5:25 العصر بتوقيت الكويت)، وتنحسب نتايجهم مع الفريق." : ""}`;
+  const coreLine = `⭐ الأساسيين (يستمرون معك): ${st.hired.filter((h) => h.core).map((h) => {
+    const x = byId[h.id];
+    return `${x?.a.flag || ""} ${x?.a.name || h.id}${x?.live.n ? ` (سجله الحقيقي ${x.live.w} من ${x.live.n})` : ""}`;
+  }).join("، ")}`;
+  const warns = st.hired.filter((h) => h.warn).map((h) => `${byId[h.id]?.a.name || h.id} (${h.warn}/5)`);
+  return `${hiring.resultsText(results, bar, { born: st.labBorn, fired })}\n\n${coreLine}${warns.length ? `\n⚠️ ما نجح بمقابلة اليوم بس باقي بالفريق: ${warns.join("، ")}` : ""}\n\n(${series.length} سهم، آخر سنة)${st.hired.length ? "\n\nالفريق الأجنبي يرسل توصياته كل يوم قبل الافتتاح (5:25 العصر بتوقيت الكويت)، وتنحسب نتايجهم مع الفريق." : ""}`;
 }
 // the hired ones join the team (their office, their record, the scorecard)
 function hiredIntoTeam() {
@@ -1026,10 +1059,20 @@ async function foreign() {
     const a = applicant(h.id);
     if (!a) continue;
     const found = [];
+    let waiting = 0, learned = 0;
     for (const b of series) {
       const cl = hiring.closes(b), i = b.length - 1;
       const sx = hiring.setupAt(a, b, i, cl, h.p, mood);
-      if (!sx) continue;
+      if (!sx) {
+        if (h.p?.mkt === "up" && hiring.setupAt(a, b, i, cl, { ...h.p, mkt: "any" }, mood)) waiting++;
+        continue;
+      }
+      // 🎓 learning from his mistakes: a kind of setup that lost for him (10 cases or more, under 40%) is skipped
+      const o = learn.odds(a.id, learn.features(b, i, mood));
+      if (o && o.n >= 10 && o.rate < 0.4) {
+        learned++;
+        continue;
+      }
       const code = b.code;
       const entry = sx.entry ?? cl[i];
       if (code && us.priceOk(entry)) found.push({ code, ...sx, price: cl[i], chg: (cl[i] / cl[i - 1] - 1) * 100 });
@@ -1037,10 +1080,16 @@ async function foreign() {
     const top = (await sharia.keep(found.slice(0, 15), (r) => r.code)).slice(0, 5);
     const acts = await activities(top.map((r) => r.code));
     for (const r of top) pick(a.id, r.code, { price: r.price, stop: r.stop, t1: r.t1, targets: [r.t1], ...(r.entry ? { entry: r.entry } : {}) });
+    const live = learn.recent(a.id, 20);
     parts.push([
-      `${a.flag} ${a.name} · ${a.style}\nتقريرك الخاص${halal()}\n📋 نجح في اختباره ${Math.round(h.rate * 100)}% من ${h.n} توصية`,
-      top.length ? top.map((r) => stockBlock(r.code, { act: acts[r.code], price: r.price, chg: r.chg, entry: r.entry, stop: r.stop, targets: [r.t1], note: r.entry ? "" : "🟢 الدخول: على الافتتاح" })).join("\n\n") : "اليوم ما في سهم ينطبق عليه أسلوبي. ما أدخل إلا لما تكتمل الشروط.",
-    ].join("\n\n"));
+      `${h.core ? "⭐ " : ""}${a.flag} ${a.name} · ${a.style}\nتقريرك الخاص${halal()}\n📋 نجح في اختباره ${Math.round(h.rate * 100)}% من ${h.n} توصية${live.n ? `\n🏆 سجله الحقيقي معك: ${live.w} من ${live.n} (${Math.round(live.rate * 100)}%)` : ""}`,
+      top.length
+        ? top.map((r) => stockBlock(r.code, { act: acts[r.code], price: r.price, chg: r.chg, entry: r.entry, stop: r.stop, targets: [r.t1], note: r.entry ? "" : "🟢 الدخول: على الافتتاح" })).join("\n\n")
+        : waiting
+          ? `اليوم ${waiting} ${waiting === 1 ? "سهم" : "أسهم"} ينطبق عليها أسلوبي، بس أنا ما أدخل إلا والسوق العام صاعد، والسوق الحين نازل (S&P تحت متوسط 50 يوم). أنتظر.`
+          : "اليوم ما في سهم ينطبق عليه أسلوبي. ما أدخل إلا لما تكتمل الشروط.",
+      learned ? `🎓 تجاهلت ${learned} من نوع خسرت فيه قبل.` : "",
+    ].filter(Boolean).join("\n\n"));
   }
   return [...parts, "الهدف والوقف من أسلوب المحلل اللي نجح فيه بالاختبار. تحليل، مو توصية، والقرار لك."].join("\n\n━━━━━━━━━━\n\n");
 }
