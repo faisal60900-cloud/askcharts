@@ -82,7 +82,7 @@ export function fundLine(e) {
 
 // The new ones since the last look, per stock: { code: { ins: [...], funds: [...] } }. seen: the
 // keys already told. The first look of a stock only learns (nothing is sent for it).
-export async function check(codes, seen = {}, { fetchIns = insiders, fetchFunds = funds } = {}) {
+export async function check(codes, seen = {}, { fetchIns = insiders, fetchFunds = funds, now = Date.now() } = {}) {
   const out = {};
   for (const code of codes) {
     const first = !seen[`first|${code}`];
@@ -91,7 +91,10 @@ export async function check(codes, seen = {}, { fetchIns = insiders, fetchFunds 
     const newIns = ins.filter((r) => !seen[`i|${code}|${r.date}|${r.who}|${r.type}|${r.qty}`] && (seen[`i|${code}|${r.date}|${r.who}|${r.type}|${r.qty}`] = r.filed || r.date));
     const newFunds = fs.filter((e) => !seen[`f|${code}|${e.link || e.title}`] && (seen[`f|${code}|${e.link || e.title}`] = e.date));
     seen[`first|${code}`] = 1;
-    if (!first && (newIns.length || newFunds.length)) out[code] = { ins: newIns, funds: newFunds };
+    // only the recent ones are news: an insider trade filed in the last week, a fund filing in the last two
+    const ago = (d) => new Date(now - d * 86400e3).toISOString().slice(0, 10);
+    const ins2 = newIns.filter((r) => (r.filed || r.date) >= ago(7)), fs2 = newFunds.filter((e) => e.date >= ago(14));
+    if (!first && (ins2.length || fs2.length)) out[code] = { ins: ins2, funds: fs2 };
   }
   return out;
 }

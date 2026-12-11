@@ -24,7 +24,7 @@ test("only what's new, and the first look only learns", async () => {
   const seen = {};
   const rows = h.parseInsiders(html);
   let ins = rows.slice(1);
-  const f = { fetchIns: async () => ins, fetchFunds: async () => [] };
+  const f = { fetchIns: async () => ins, fetchFunds: async () => [], now: Date.parse("2026-12-11T12:00:00Z") };
   assert.deepEqual(await h.check(["UBER"], seen, f), {});
   ins = rows;
   const out = await h.check(["UBER"], seen, f);
