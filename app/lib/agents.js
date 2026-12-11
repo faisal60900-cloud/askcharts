@@ -1067,8 +1067,9 @@ async function run0(name, ms) {
   if (name === "avg") return averaging({ force: true });
   if (name === "holders") {
     const n = await watchHolders();
+    const probe = await holders.insiders("UBER").then((r) => `مصدر المدراء شغال (${r.length} عملية بأوبر آخر 90 يوم)`).catch((e) => `مصدر المدراء ما رد: ${e.message}`);
     const k = Object.keys(st.holders || {});
-    return `${n ? `👁️ وصلتك ${n} تنبيهات جديدة.` : "👁️ ما في جديد: لا شراء ولا بيع من داخل الشركات، ولا صناديق جديدة فوق 5%."}\n(أتابع: ${k.filter((x) => x.startsWith("first|")).map((x) => x.slice(6)).join("، ")} · ${k.filter((x) => x.startsWith("i|")).length} عملية مدراء و${k.filter((x) => x.startsWith("f|")).length} إفصاح صناديق محفوظة)`;
+    return `${n ? `👁️ وصلتك ${n} تنبيهات جديدة.` : "👁️ ما في جديد: لا شراء ولا بيع من داخل الشركات، ولا صناديق جديدة فوق 5%."}\n(أتابع: ${k.filter((x) => x.startsWith("first|")).map((x) => x.slice(6)).join("، ")} · ${k.filter((x) => x.startsWith("i|")).length} عملية مدراء و${k.filter((x) => x.startsWith("f|")).length} إفصاح صناديق محفوظة · ${probe})`;
   }
   if (name === "hireDaily") return hireDaily();
   if (name === "econ") {

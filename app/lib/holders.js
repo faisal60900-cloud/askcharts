@@ -11,15 +11,22 @@ const money = (v) => (v >= 1e6 ? `${(v / 1e6).toFixed(1)} مليون$` : `${Math
 // ---- 👔 insiders: buys and sells of one stock, last 30 days ----
 export function parseInsiders(html) {
   const body = String(html || "").match(/<table[^>]*class="tinytable"[^>]*>([\s\S]*?)<\/table>/i)?.[1] || "";
-  const strip = (s) => s.replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, "").replace(/&amp;/g, "&").replace(/&nbsp;/g, " ").trim();
+  const strip = (s) => s.replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, "").replace(/&amp;/g, "&").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
   const num = (s) => Number(String(s).replace(/[$,+]/g, "")) || 0;
+  // the columns by their headers (the one-stock screener and the latest page differ)
+  const heads = [...body.matchAll(/<th[^>]*>([\s\S]*?)<\/th>/gi)].map((m) => strip(m[1]).toLowerCase());
+  const col = (re, dflt) => {
+    const i = heads.findIndex((h) => re.test(h));
+    return i >= 0 ? i : dflt;
+  };
+  const C = { filed: col(/filing/, 1), date: col(/trade\s*date/, 2), code: col(/ticker/, 3), who: col(/insider/, 5), title: col(/^title/, 6), type: col(/trade\s*type/, 7), price: col(/^price/, 8), qty: col(/^qty/, 9), own: col(/own/, 11), value: col(/^value/, 12) };
   return [...body.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)]
     .map((m) => [...m[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((c) => strip(c[1])))
-    .filter((c) => c.length >= 13)
-    .map((c) => ({ filed: c[1].slice(0, 10), date: c[2].slice(0, 10), code: c[3], who: c[5], title: c[6], type: c[7], price: num(c[8]), qty: Math.abs(num(c[9])), own: c[11], value: Math.abs(num(c[12])) }))
+    .filter((c) => c.length > C.value)
+    .map((c) => ({ filed: c[C.filed].slice(0, 10), date: c[C.date].slice(0, 10), code: c[C.code], who: c[C.who], title: c[C.title], type: c[C.type], price: num(c[C.price]), qty: Math.abs(num(c[C.qty])), own: c[C.own], value: Math.abs(num(c[C.value])) }))
     .filter((r) => r.code && /^[PS]/.test(r.type));
 }
-async function insiders(code) {
+export async function insiders(code) {
   const url = `http://openinsider.com/screener?s=${encodeURIComponent(code)}&fd=90&xp=1&xs=1&cnt=60`;
   const res = await fetch(url, { headers: UA, signal: AbortSignal.timeout(20000) });
   if (!res.ok) throw new Error(`openinsider ${res.status}`);
