@@ -20,7 +20,7 @@ export function parseInsiders(html) {
     .filter((r) => r.code && /^[PS]/.test(r.type));
 }
 async function insiders(code) {
-  const url = `http://openinsider.com/screener?s=${encodeURIComponent(code)}&fd=30&xp=1&xs=1&cnt=40`;
+  const url = `http://openinsider.com/screener?s=${encodeURIComponent(code)}&fd=90&xp=1&xs=1&cnt=60`;
   const res = await fetch(url, { headers: UA, signal: AbortSignal.timeout(20000) });
   if (!res.ok) throw new Error(`openinsider ${res.status}`);
   return parseInsiders(await res.text());
