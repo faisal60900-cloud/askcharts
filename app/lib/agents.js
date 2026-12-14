@@ -23,7 +23,8 @@ import * as holders from "./holders.js";
 import * as ml from "./ml.js";
 import { write, ANALYST } from "./ai-write.js";
 import { nasdaqEarnings, nasdaqSurprise, nasdaqLiveQuotes, getCandles, nasdaqScreener } from "./providers.js";
-import { news as newsOf } from "./market-info.js";
+import { news as newsOf, financials } from "./market-info.js";
+import * as value from "./value.js";
 import { nyDates, beatLine } from "./premovers.js";
 import { sectors } from "./sectors.js";
 import { sectorsText } from "../public/lib/sectors.js";
@@ -35,6 +36,7 @@ export const AGENTS = {
   earn: { icon: "📰", name: "نورة", ar: "محللة النتائج", when: "قبل الافتتاح (4:45 العصر) وبعد الإغلاق (12:45 بالليل)", job: "تقرا نتائج الشركات الكبيرة أول ما تطلع" },
   risk: { icon: "🛡️", name: "فهد", ar: "مدير المخاطر", when: "بعد إغلاق أمريكا (12:10 بالليل)", job: "يراجع صفقاتك، ويقول لك وين ترفع الوقف" },
   kw: { icon: "🇰🇼", name: "عبدالله", ar: "محلل الكويت", when: "10:30 الصبح (الأحد–الخميس)", job: "يقرا السيولة والقطاعات في بورصة الكويت" },
+  value: { icon: "💎", name: "منصور", ar: "محلل القيمة (أسلوب بافيت)", when: "كل سبت 10 الصبح", job: "ما يشوف الشارت، يشوف الشركة: رابحة، تكبر، ديونها قليلة، وسعرها معقول. للمدى الطويل" },
   hr: { icon: "👩‍💼", name: "مريم", ar: "مديرة الموارد البشرية", when: "كل جمعة بعد إغلاق أمريكا", job: "تقيّم شغل الفريق بالأرقام: مين توصياته نجحت ومين لا" },
 };
 const KWD = 3.26; // dollars to a Kuwaiti dinar, for the profit in dinars
@@ -755,6 +757,36 @@ export function debate(b, { entry, t1, mood = {}, earnings = false, news = false
 }
 export const debateLine = (d) => [d.bull.length ? `🐂 مع: ${d.bull.join("، ")}` : "", d.bear.length ? `🐻 ضد: ${d.bear.join("، ")}` : ""].filter(Boolean).join("\n   ");
 
+// ---------- 💎 منصور: the companies, not the chart ----------
+async function valueScan(ms = Date.now()) {
+  const us = await import("./uswatch.js");
+  const rows = (await nasdaqScreener("stocks"))
+    .filter((r) => r.marketCap >= 10e9 && us.priceOk(r.price) && /^[A-Z]{1,5}$/.test(r.ticker))
+    .sort((a, b) => b.marketCap - a.marketCap)
+    .slice(0, 150);
+  const ok = await sharia.keep(rows, (r) => r.ticker);
+  const out = [];
+  const q = [...ok];
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    while (q.length) {
+      const r = q.shift();
+      const f = await financials(`US:${r.ticker}`, "annual").catch(() => null);
+      const x = value.facts(f);
+      if (x && x.rev.length) out.push({ code: r.ticker, name: r.name ? String(r.name).split(" ").slice(0, 3).join(" ") : "", x, g: value.grade(x) });
+    }
+  }));
+  // the first time each pick was named, to follow it over the months
+  st.valueSince ||= {};
+  const today = nyDates(ms).today;
+  for (const r of out) if (r.g.pick && !st.valueSince[r.code]) st.valueSince[r.code] = { day: today, price: r.x.price };
+  save();
+  const codes = Object.keys(st.valueSince);
+  const quotes = codes.length ? await nasdaqLiveQuotes(codes, "stocks").catch(() => ({})) : {};
+  const acts = await activities(out.filter((r) => r.g.pick).map((r) => r.code));
+  for (const r of out) if (acts[r.code]) r.name = acts[r.code];
+  return value.text(out, { since: st.valueSince, quotes, head: head("value"), scanned: out.length });
+}
+
 // ---------- 🧮 the time to average down on your own trade ----------
 // Not a guess: two plain conditions on the daily chart. 🟡 the price reached a support (an old
 // low of the last 5 years, the closest under the price), once per support. 🟢 the bounce is
@@ -1134,6 +1166,7 @@ async function run0(name, ms) {
   if (name === "hire") return hire();
   if (name === "foreign") return foreign();
   if (name === "avg") return averaging({ force: true });
+  if (name === "value") return valueScan(ms);
   if (name === "holders") {
     const n = await watchHolders();
     const probe = await holders.insiders("UBER").then((r) => `مصدر المدراء شغال (${r.length} عملية بأوبر آخر 90 يوم)`).catch((e) => `مصدر المدراء ما رد: ${e.message}`);
@@ -1504,6 +1537,8 @@ export function due(ms = Date.now(), sent = st.sent) {
   if (n.weekday === "Fri" && win(nyMin, 16 * 60 + 30) && !sent[`hr|${nyDay}`]) out.push(["hr", nyDay]);
   // the coming week's results: Friday after the close
   if (n.weekday === "Fri" && win(nyMin, 16 * 60 + 50, 30) && !sent[`week|${nyDay}`]) out.push(["week", nyDay]);
+  // 💎 منصور: Saturday morning (10:00 Kuwait)
+  if (n.weekday === "Sat" && win(nyMin, 2 * 60, 60) && !sent[`value|${nyDay}`]) out.push(["value", nyDay]);
   // 🧪 the lab and the daily interviews: after the close, on the day's full prices (a few minutes of sums)
   if (nyWork && win(nyMin, 17 * 60 + 30, 30) && !sent[`hireDaily|${nyDay}`]) out.push(["hireDaily", nyDay]);
   return out;
