@@ -262,13 +262,33 @@ async function levels(code, price) {
 }
 
 // One stock, in Arabic: the symbol, its business, the price, the entry, the targets and the stop.
+export function sizing({ capitalKD, riskPct } = {}) {
+  if (capitalKD > 0) st.capitalKD = capitalKD;
+  if (riskPct > 0) st.riskPct = riskPct;
+  save();
+  return { capitalKD: st.capitalKD || 41000, riskPct: st.riskPct || 1 };
+}
+// 💰 the size (Freqtrade's Edge idea): how many shares, so that hitting the stop loses only the risk
+// you chose (1% of your capital by default), and no more than 20% of the capital in one stock
+export function sizeLine(entry, stop, { capitalKD = st.capitalKD || 41000, risk = st.riskPct || 1 } = {}) {
+  if (!(entry > 0) || !(stop > 0) || stop >= entry) return "";
+  const usd = capitalKD * KWD;
+  const byRisk = Math.floor((usd * risk) / 100 / (entry - stop));
+  const byCap = Math.floor((usd * 0.2) / entry);
+  const sh = Math.max(0, Math.min(byRisk, byCap));
+  if (!sh) return "";
+  const kd = (v) => Math.round(v / KWD).toLocaleString("en-US");
+  return `💰 الحجم المقترح: ${sh.toLocaleString("en-US")} سهم (${kd(sh * entry)} د.ك) · لو ضرب الوقف تخسر ${kd(sh * (entry - stop))} د.ك (${risk}% من راس مالك)`;
+}
 export function stockBlock(code, { act = "", price, chg, entry, lo, hi, stop, targets = [], note = "", mine = false, fresh = false } = {}) {
+  const size = mine ? "" : sizeLine(entry || (lo && hi ? (lo + hi) / 2 : price), stop);
   return [
     `• ${code}${mine ? " 💼" : ""}${act ? ` · ${act}` : ""}${sharia.tag(code) ? ` · ${sharia.tag(code)}` : ""}`,
     price > 0 ? `   💵 السعر: ${n2(price)}$${Number.isFinite(chg) ? ` (${pct(chg)})` : ""}` : "",
     entry ? `   🟢 الدخول فوق: ${n2(entry)}$` : lo && hi ? `   🟢 منطقة الشراء: ${n2(lo)}$ – ${n2(hi)}$` : "",
     targets.length ? `   🎯 الأهداف${fresh ? " (من السعر الحالي)" : ""}: ${targets.map((t) => `${n2(t)}$`).join(" · ")}` : "",
     stop ? `   🛑 وقف الخسارة: ${n2(stop)}$` : "",
+    size ? `   ${size}` : "",
     note ? `   ${note}` : "",
   ]
     .filter(Boolean)
@@ -444,7 +464,10 @@ async function momentum() {
   const bySeries = Object.fromEntries(series.map((b) => [b.code, b]));
   let vetoed = 0;
   const argued = [];
+  const gm = guard("momentum");
+  if (gm) return `${head("momentum")}\n\n${guardText(gm)}`;
   for (const r of await sharia.keep(ranked.slice(0, 15), (r) => r.code)) {
+    if (cooled(r.code)) continue;
     const sb = bySeries[r.code];
     const d = sb ? debate(sb, { entry: r.entry, t1: r.targets[0], mood: mkt, earnings: soon.has(r.code), news }) : null;
     if (d?.veto) {
@@ -703,6 +726,23 @@ async function mineMoves(ms = Date.now()) {
   for (const t of ev) if (kwwatch.settings().telegram) await kwwatch.sendTelegram(t, null).catch(() => {});
   return ev.length;
 }
+
+// ---------- 🛡️ the protections (Freqtrade's idea): a break after a run of stops, a stock left alone after it stopped ----------
+// StoplossGuard: an analyst whose picks hit the stop 3 times in the last 7 days takes 2 days off.
+// Cooldown: a stock that hit a stop for anyone isn't named again for 5 days.
+export function guard(agent, mem = st.live || {}, ms = Date.now()) {
+  const since = new Date(ms - 7 * 86400e3).toISOString().slice(0, 10);
+  const stops = Object.keys(mem).filter((k) => k.endsWith("|stop") && k.startsWith(`${agent}|`) && k.split("|")[2] >= since);
+  if (stops.length < 3) return null;
+  const lastDay = stops.map((k) => k.split("|")[2]).sort().at(-1);
+  const until = new Date(Date.parse(`${lastDay}T12:00:00Z`) + 3 * 86400e3).toISOString().slice(0, 10);
+  return nyDates(ms).today < until ? { stops: stops.length, until } : null;
+}
+export function cooled(code, mem = st.live || {}, ms = Date.now()) {
+  const since = new Date(ms - 5 * 86400e3).toISOString().slice(0, 10);
+  return Object.keys(mem).some((k) => k.endsWith("|stop") && k.split("|")[1] === code && k.split("|")[2] >= since);
+}
+const guardText = (g) => `🛡️ ضرب الوقف ${g.stops} مرات هالأسبوع، فآخذ استراحة لين ${g.until} وأراجع أسلوبي. (حماية مثل Freqtrade)`;
 
 // ---------- 🐂🐻 the debate (the TradingAgents idea): before a pick goes out, a bull and a bear argue it ----------
 // The bear's points are plain checks on the chart and the calendar; the bull's too. Three bear points
@@ -1329,6 +1369,11 @@ async function foreign() {
   for (const h of hired) {
     const a = applicant(h.id);
     if (!a) continue;
+    const g = guard(a.id);
+    if (g) {
+      parts.push(`${a.flag} ${a.name} · ${a.style}\n\n${guardText(g)}`);
+      continue;
+    }
     const found = [];
     let waiting = 0, learned = 0, aiSkipped = 0;
     for (const b of series) {
@@ -1353,6 +1398,7 @@ async function foreign() {
         continue;
       }
       const code = b.code;
+      if (cooled(code)) continue;
       const entry = sx.entry ?? cl[i];
       if (code && us.priceOk(entry)) found.push({ code, ...sx, price: cl[i], chg: (cl[i] / cl[i - 1] - 1) * 100, prob });
     }

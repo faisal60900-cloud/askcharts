@@ -50,7 +50,7 @@ test("the insider purchases: parsed from OpenInsider, the biggest first, small o
   assert.doesNotMatch(t, /Sirius|Intel Corp|Tan Lip-Bu/);
   // with its business and levels, in Arabic
   const t2 = insidersText(rows, { since: "2026-10-29", acts: { SIRI: "راديو بالأقمار الصناعية" }, lv: { SIRI: { price: 29.4, lo: 28.5, hi: 29, stop: 27.6, targets: [30.2, 31, 31.8] } } });
-  assert.match(t2, /• SIRI · راديو بالأقمار الصناعية\n   💵 السعر: 29\.4\$\n   🟢 منطقة الشراء: 28\.5\$ – 29\$\n   🎯 الأهداف: 30\.2\$ · 31\$ · 31\.8\$\n   🛑 وقف الخسارة: 27\.6\$\n   👔 بيركشاير/);
+  assert.match(t2, /• SIRI · راديو بالأقمار الصناعية\n   💵 السعر: 29\.4\$\n   🟢 منطقة الشراء: 28\.5\$ – 29\$\n   🎯 الأهداف: 30\.2\$ · 31\$ · 31\.8\$\n   🛑 وقف الخسارة: 27\.6\$\n   (💰 الحجم المقترح: [\d,]+ سهم .*\n   )?👔 بيركشاير/);
   assert.ok(t.indexOf("SIRI") < t.indexOf("INTC"));
   assert.doesNotMatch(t, /TINY|SELL/);
   // the same trade by two related funds, once
@@ -141,7 +141,7 @@ test("the momentum analyst: yesterday's breakout on volume, near the high, over 
   assert.equal(r.entry, 72.14);
   assert.equal(r.stop, 69.65);
   assert.deepEqual(r.targets, [74.63, 77.12, 79.61]);
-  assert.match(momentumText([r], { ABC: "صناعة رقائق" }), /• ABC · صناعة رقائق\n   💵 السعر: 71\.8\$ \(\+[\d.]+%\)\n   🟢 الدخول فوق: 72\.14\$\n   🎯 الأهداف: 74\.63\$ · 77\.12\$ · 79\.61\$\n   🛑 وقف الخسارة: 69\.65\$\n   📊 سيولة [\d.]+ ضعف · شراء 90% · RSI \d+/);
+  assert.match(momentumText([r], { ABC: "صناعة رقائق" }), /• ABC · صناعة رقائق\n   💵 السعر: 71\.8\$ \(\+[\d.]+%\)\n   🟢 الدخول فوق: 72\.14\$\n   🎯 الأهداف: 74\.63\$ · 77\.12\$ · 79\.61\$\n   🛑 وقف الخسارة: 69\.65\$\n   (💰 الحجم المقترح: [\d,]+ سهم .*\n   )?📊 سيولة [\d.]+ ضعف · شراء 90% · RSI \d+/);
   // no breakout on ordinary volume
   b.at(-1).volume = 1e6;
   assert.equal(momentumRow("ABC", b), null);
@@ -402,4 +402,18 @@ test("🐂🐻 the debate: bull and bear points, three bears and it's out", asyn
   const bad = debate(b, { entry: 130.5, t1: 142, mood: { [last]: "down" }, earnings: true });
   assert.equal(bad.veto, true);
   assert.match(debateLine(up), /🐂 مع: .*\n   🐻 ضد: /);
+});
+
+test("💰 the size and 🛡️ the protections", async () => {
+  const { sizeLine, guard, cooled } = await import("../lib/agents.js");
+  // 41,000 KD at 3.26 = $133,660; 1% = $1,336.6; a $2 stop → 668 shares, but 20% cap = $26,732 / $50 = 534
+  assert.match(sizeLine(50, 48, { capitalKD: 41000, risk: 1 }), /💰 الحجم المقترح: 534 سهم/);
+  assert.match(sizeLine(50, 40, { capitalKD: 41000, risk: 1 }), /133 سهم/);
+  assert.equal(sizeLine(50, 55), "");
+  const now = Date.parse("2026-12-14T15:00:00Z");
+  const mem = { "tech|AAA|2026-12-10|stop": 1, "tech|BBB|2026-12-11|stop": 1, "tech|CCC|2026-12-12|stop": 1, "momentum|DDD|2026-12-01|stop": 1 };
+  assert.deepEqual(guard("tech", mem, now), { stops: 3, until: "2026-12-15" });
+  assert.equal(guard("momentum", mem, now), null);
+  assert.equal(cooled("CCC", mem, now), true);
+  assert.equal(cooled("DDD", mem, now), false);
 });
