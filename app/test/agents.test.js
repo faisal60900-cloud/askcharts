@@ -385,3 +385,21 @@ test("🧮 the time to average down: a support, then a confirmed bounce", async 
   assert.equal(h.confirm, false);
   assert.match(avgText({ code: "UBER", qty: 493, entry: 65.83 }, h), /🟡 UBER وصل دعم 49.25\$/);
 });
+
+test("🐂🐻 the debate: bull and bear points, three bears and it's out", async () => {
+  const { debate, debateLine } = await import("../lib/agents.js");
+  const day = (i) => Math.floor(Date.UTC(2025, 0, 1) / 1000) + i * 86400;
+  // a long rise, an old high at 140 at bar 230, then a pullback
+  const b = Array.from({ length: 260 }, (_, i) => {
+    const c = i <= 230 ? 100 + i * 0.17 : 139 - (i - 230) * 0.3;
+    return { time: day(i), open: c, high: i === 230 ? 140 : c + 0.5, low: c - 0.5, close: c, volume: 1000 };
+  });
+  const last = new Date(b.at(-1).time * 1000).toISOString().slice(0, 10);
+  const up = debate(b, { entry: 130.5, t1: 142, mood: { [last]: "up" } });
+  assert.ok(up.bull.includes("السوق العام صاعد"));
+  assert.ok(up.bear.some((x) => /قمة قديمة 140\$/.test(x)));
+  assert.equal(up.veto, false);
+  const bad = debate(b, { entry: 130.5, t1: 142, mood: { [last]: "down" }, earnings: true });
+  assert.equal(bad.veto, true);
+  assert.match(debateLine(up), /🐂 مع: .*\n   🐻 ضد: /);
+});
