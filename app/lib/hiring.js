@@ -381,6 +381,25 @@ export function exam(app, series, { days = 5, from = 200, p = {}, mood = {}, fro
   return { n, w, l, f, rate: n ? w / n : null, avgR: n ? sumR / n : null };
 }
 
+// 🤖 every setup as a lesson for the model: { x (its numbers), y (1 if it reached its target), r (the result in R), day }
+export function samples(app, series, { days = 5, from = 200, p = {}, mood = {}, fromDay = "", toDay = "9999", featuresAt } = {}) {
+  const out = [];
+  for (const b of series) {
+    const cl = closes(b);
+    for (let i = Math.max(from, 21); i < b.length - 1; i++) {
+      const d = dayOf(b[i]);
+      if (d < fromDay || d > toDay) continue;
+      const s = setupAt(app, b, i, cl, p, mood);
+      if (!s || !(s.stop > 0) || !(s.t1 > 0)) continue;
+      const t = trial(b, i + 1, s, days);
+      if (!t || t.res === "none") continue;
+      const x = featuresAt(b, i, mood);
+      if (x) out.push({ x, y: t.res === "win" ? 1 : 0, r: t.r, day: d });
+    }
+  }
+  return out;
+}
+
 // The interview: the applicant tunes his settings on the first half of the year (the most money
 // with a rate over the bar, 30 cases or more), then he's examined on the second half, which he hasn't seen.
 // { p, train, r (the exam) }
@@ -396,7 +415,7 @@ export function interview(app, series, { mood = {}, from = 200, bar = 0.6 } = {}
     if (!best || score(t) > score(best.train)) best = { p, train: t };
   }
   const r = exam(app, series, { p: best.p, mood, from, fromDay: split });
-  return { ...best, r, split };
+  return { ...best, r, split, before: split ? before(split) : "9999" };
 }
 
 // hired: the bar (60%) on 30 cases or more, and making money (avgR > 0)

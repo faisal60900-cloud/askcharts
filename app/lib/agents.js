@@ -20,6 +20,7 @@ import * as capitol from "./capitol.js";
 import * as econ from "./econ.js";
 import * as hiring from "./hiring.js";
 import * as holders from "./holders.js";
+import * as ml from "./ml.js";
 import { write, ANALYST } from "./ai-write.js";
 import { nasdaqEarnings, nasdaqSurprise, nasdaqLiveQuotes, getCandles, nasdaqScreener } from "./providers.js";
 import { news as newsOf } from "./market-info.js";
@@ -1142,6 +1143,7 @@ async function hire({ lab = false } = {}) {
   const before = new Set(prev.keys());
   const results = applicants().map((a) => {
     const iv = hiring.interview(a, series, { mood, bar });
+    a._split = iv.split;
     // the real record decides too: 15 picks or more and under 50% won, he goes
     const live = learn.recent(a.id, 20);
     return { a, p: iv.p, r: { ...iv.r, train: iv.train }, live, fired: before.has(a.id) && live.n >= 15 && live.rate < 0.5 };
@@ -1177,6 +1179,22 @@ async function hire({ lab = false } = {}) {
   const byId = Object.fromEntries(results.map((x) => [x.a.id, x]));
   const core = [...team].sort((a, b) => rank(byId[b.id] || { r: {}, live: {} }) - rank(byId[a.id] || { r: {}, live: {} })).slice(0, 2).map((h) => h.id);
   st.hired = team.map((h) => ({ ...h, core: core.includes(h.id) }));
+  // 🤖 the FreqAI idea: a model per team member, learned on the first half of the year, kept only if
+  // it did better on the second (more wins and more money)
+  st.models = {};
+  const aiLines = [];
+  for (const h of st.hired) {
+    const a = applicant(h.id), split = byId[h.id]?.a._split;
+    if (!a || !split) continue;
+    const day0 = new Date(Date.parse(`${split}T12:00:00Z`) - 86400e3).toISOString().slice(0, 10);
+    const opt = { p: h.p, mood, featuresAt: ml.featuresAt };
+    const f = ml.fit(hiring.samples(a, series, { ...opt, toDay: day0 }), hiring.samples(a, series, { ...opt, fromDay: split }));
+    if (f.model) {
+      st.models[h.id] = { ...f.model, thr: f.thr, before: f.before, after: f.after };
+      aiLines.push(`🤖 ${a.flag} ${a.name}: نجاحه من ${Math.round(f.before.rate * 100)}% إلى ${Math.round(f.after.rate * 100)}% (${f.after.n} من ${f.before.n} صفقة)`);
+    }
+  }
+  const aiText = aiLines.length ? `🤖 المساعد الذكي (فكرة FreqAI): يتعلم من صفقات كل محلل القديمة، ويفلتر الضعيفة. اشتغل مع:\n${aiLines.join("\n")}` : "🤖 المساعد الذكي (فكرة FreqAI): ما حسّن نتايج أي محلل على النص اللي ما شافه، فما شغلته اليوم.";
   const fired = [...before].filter((id) => !st.hired.some((h) => h.id === id)).map((id) => applicant(id)?.name || id);
   save();
   hiredIntoTeam();
@@ -1185,7 +1203,7 @@ async function hire({ lab = false } = {}) {
     return `${x?.a.flag || ""} ${x?.a.name || h.id}${x?.live.n ? ` (سجله الحقيقي ${x.live.w} من ${x.live.n})` : ""}`;
   }).join("، ")}`;
   const warns = st.hired.filter((h) => h.warn).map((h) => `${byId[h.id]?.a.name || h.id} (${h.warn}/5)`);
-  return `${hiring.resultsText(results, bar, { born: st.labBorn, fired })}\n\n${coreLine}${warns.length ? `\n⚠️ ما نجح بمقابلة اليوم بس باقي بالفريق: ${warns.join("، ")}` : ""}\n\n(${series.length} سهم، آخر سنة)${st.hired.length ? "\n\nالفريق الأجنبي يرسل توصياته كل يوم قبل الافتتاح (5:25 العصر بتوقيت الكويت)، وتنحسب نتايجهم مع الفريق." : ""}`;
+  return `${hiring.resultsText(results, bar, { born: st.labBorn, fired })}\n\n${coreLine}\n\n${aiText}${warns.length ? `\n⚠️ ما نجح بمقابلة اليوم بس باقي بالفريق: ${warns.join("، ")}` : ""}\n\n(${series.length} سهم، آخر سنة)${st.hired.length ? "\n\nالفريق الأجنبي يرسل توصياته كل يوم قبل الافتتاح (5:25 العصر بتوقيت الكويت)، وتنحسب نتايجهم مع الفريق." : ""}`;
 }
 // the hired ones join the team (their office, their record, the scorecard)
 function hiredIntoTeam() {
@@ -1211,12 +1229,20 @@ async function foreign() {
     const a = applicant(h.id);
     if (!a) continue;
     const found = [];
-    let waiting = 0, learned = 0;
+    let waiting = 0, learned = 0, aiSkipped = 0;
     for (const b of series) {
       const cl = hiring.closes(b), i = b.length - 1;
       const sx = hiring.setupAt(a, b, i, cl, h.p, mood);
       if (!sx) {
         if (h.p?.mkt === "up" && hiring.setupAt(a, b, i, cl, { ...h.p, mkt: "any" }, mood)) waiting++;
+        continue;
+      }
+      // 🤖 the model's chance for this setup: under its bar, skipped
+      const M = st.models?.[a.id];
+      const fx = M ? ml.featuresAt(b, i, mood) : null;
+      const prob = M && fx ? ml.predict(M, fx) : null;
+      if (prob != null && prob < M.thr) {
+        aiSkipped++;
         continue;
       }
       // 🎓 learning from his mistakes: a kind of setup that lost for him (10 cases or more, under 40%) is skipped
@@ -1227,20 +1253,21 @@ async function foreign() {
       }
       const code = b.code;
       const entry = sx.entry ?? cl[i];
-      if (code && us.priceOk(entry)) found.push({ code, ...sx, price: cl[i], chg: (cl[i] / cl[i - 1] - 1) * 100 });
+      if (code && us.priceOk(entry)) found.push({ code, ...sx, price: cl[i], chg: (cl[i] / cl[i - 1] - 1) * 100, prob });
     }
-    const top = (await sharia.keep(found.slice(0, 15), (r) => r.code)).slice(0, 5);
+    const top = (await sharia.keep(found.sort((x, y) => (y.prob ?? 0) - (x.prob ?? 0)).slice(0, 15), (r) => r.code)).slice(0, 5);
     const acts = await activities(top.map((r) => r.code));
     for (const r of top) pick(a.id, r.code, { price: r.price, stop: r.stop, t1: r.t1, targets: [r.t1], ...(r.entry ? { entry: r.entry } : {}) });
     const live = learn.recent(a.id, 20);
     parts.push([
       `${h.core ? "⭐ " : ""}${a.flag} ${a.name} · ${a.style}\nتقريرك الخاص${halal()}\n📋 نجح في اختباره ${Math.round(h.rate * 100)}% من ${h.n} توصية${live.n ? `\n🏆 سجله الحقيقي معك: ${live.w} من ${live.n} (${Math.round(live.rate * 100)}%)` : ""}`,
       top.length
-        ? top.map((r) => stockBlock(r.code, { act: acts[r.code], price: r.price, chg: r.chg, entry: r.entry, stop: r.stop, targets: [r.t1], note: r.entry ? "" : "🟢 الدخول: على الافتتاح" })).join("\n\n")
+        ? top.map((r) => stockBlock(r.code, { act: acts[r.code], price: r.price, chg: r.chg, entry: r.entry, stop: r.stop, targets: [r.t1], note: [r.entry ? "" : "🟢 الدخول: على الافتتاح", r.prob != null ? `🤖 فرصة النجاح حسب المساعد الذكي: ${Math.round(r.prob * 100)}%` : ""].filter(Boolean).join("\n   ") })).join("\n\n")
         : waiting
           ? `اليوم ${waiting} ${waiting === 1 ? "سهم" : "أسهم"} ينطبق عليها أسلوبي، بس أنا ما أدخل إلا والسوق العام صاعد، والسوق الحين نازل (S&P تحت متوسط 50 يوم). أنتظر.`
           : "اليوم ما في سهم ينطبق عليه أسلوبي. ما أدخل إلا لما تكتمل الشروط.",
       learned ? `🎓 تجاهلت ${learned} من نوع خسرت فيه قبل.` : "",
+      aiSkipped ? `🤖 المساعد الذكي شال ${aiSkipped} ${aiSkipped === 1 ? "سهم" : "أسهم"} فرصتها ضعيفة.` : "",
     ].filter(Boolean).join("\n\n"));
   }
   return [...parts, "الهدف والوقف من أسلوب المحلل اللي نجح فيه بالاختبار. تحليل، مو توصية، والقرار لك."].join("\n\n━━━━━━━━━━\n\n");
