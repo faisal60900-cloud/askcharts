@@ -82,7 +82,7 @@ export function text(rows, { since = {}, quotes = {}, head = "", scanned = 0 } =
     head,
     `🔎 فحصت ${scanned} شركة كبيرة شرعية (سعرها 1$–200$) على 8 شروط من أسلوب بافيت.`,
     picks.length ? `💎 شركات قوية بسعر معقول (للمدى الطويل):\n\n${picks.map(block).join("\n\n")}` : "💎 هالأسبوع ما في شركة عدّت الشروط كلها.",
-    near.length ? `👀 قريبة (6 من 8):\n${near.map((r) => `• ${r.code} ⭐ ${r.g.score}/8 · ناقصها: ${r.g.checks.filter((c) => !c.ok).map((c) => c.ar.split(" (")[0]).join("، ")}`).join("\n")}` : "",
+    near.length ? `👀 قريبة، ناقصها شرط أو شرطين:\n${near.map((r) => `• ${r.code} ⭐ ${r.g.score}/8 · ناقصها: ${r.g.checks.filter((c) => !c.ok).map((c) => c.ar.split(" (")[0]).join("، ")}`).join("\n")}` : "",
     "هذا أسلوب طويل المدى: شركة قوية تشتريها وتصبر عليها شهور وسنين، مو صفقة أيام. الأرقام من آخر 4 تقارير سنوية. تحليل، مو توصية، والقرار لك.",
   ].filter(Boolean).join("\n\n");
 }
