@@ -154,10 +154,12 @@ async function sendWebhook(url, text, payload) {
 }
 
 // TradingView's placeholders in an alert's message: {{ticker}}, {{close}}, {{interval}} and so on.
+// prices as people write them: 57.96, not 57.95500183105469
+const px = (v) => (Number.isFinite(v) ? (Math.abs(v) >= 1 ? +v.toFixed(2) : +v.toPrecision(4)) : v);
 function fillIn(text, a, bar) {
   const t = String(a.symbol).split(":").pop();
   return String(text).replace(/\{\{\s*(\w+)\s*\}\}/g, (m, k) =>
-    ({ ticker: t, exchange: String(a.symbol).split(":")[0], interval: a.tf, open: bar.open, high: bar.high, low: bar.low, close: bar.close, volume: bar.volume, time: new Date(bar.time * 1000).toISOString(), timenow: new Date().toISOString() })[k] ?? m,
+    ({ ticker: t, exchange: String(a.symbol).split(":")[0], interval: a.tf, open: px(bar.open), high: px(bar.high), low: px(bar.low), close: px(bar.close), volume: bar.volume, time: new Date(bar.time * 1000).toISOString(), timenow: new Date().toISOString() })[k] ?? m,
   );
 }
 
