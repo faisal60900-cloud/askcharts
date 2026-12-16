@@ -325,6 +325,35 @@ export const APPLICANTS = [
       return tgtStop(cl, i, a, p);
     },
   },
+  // ---- from the research (Larry Connors' book; the turn-of-the-month studies) ----
+  {
+    id: "marek", name: "ماريك", flag: "🇸🇰", style: "السبعتين (Double 7s)",
+    about: "من كتاب لاري كونرز: السهم فوق متوسط 200 يوم، ويسكّر على أقل سعر بـ 7 أيام، يشتريه",
+    grid: { tgt: [0.5, 1, 1.5], stop: [2, 3], mkt: ["any", "up"] },
+    setup(b, i, cl, p) {
+      const m200 = ma(cl, i, 200), a = atr(b, i);
+      if (!m200 || !a || cl[i] <= m200 || cl[i] > Math.min(...cl.slice(i - 6, i + 1))) return null;
+      return tgtStop(cl, i, a, p);
+    },
+  },
+  {
+    id: "kaspar", name: "كاسبر", flag: "🇪🇪", style: "مطلع الشهر (Turn of the Month)",
+    about: "من الدراسات: أغلب أرباح الأسهم تصير من آخر يوم بالشهر لين ثالث يوم من الشهر الجاي، فيدخل قبلها",
+    grid: { tgt: [0.5, 1], stop: [2, 3], mkt: ["any", "up"] },
+    setup(b, i, cl, p) {
+      const m200 = ma(cl, i, 200), a = atr(b, i);
+      if (!m200 || !a || cl[i] <= m200) return null;
+      // the bar before the month's last trading day (weekdays left in the month after this one: exactly 1)
+      const d = new Date(b[i].time * 1000);
+      let left = 0;
+      for (let k = d.getUTCDate() + 1, last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate(); k <= last; k++) {
+        const wd = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), k)).getUTCDay();
+        if (wd !== 0 && wd !== 6) left++;
+      }
+      if (left !== 1) return null;
+      return tgtStop(cl, i, a, p);
+    },
+  },
 ];
 // every combination of a style's settings
 export function combos(grid = {}) {
