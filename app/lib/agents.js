@@ -1368,6 +1368,20 @@ async function hire({ lab = false } = {}) {
       aiLines.push(`🤖 ${a.flag} ${a.name}: نجاحه من ${Math.round(f.before.rate * 100)}% إلى ${Math.round(f.after.rate * 100)}% (${f.after.n} من ${f.before.n} صفقة)`);
     }
   }
+  // 🎓 each one reviews his losses and keeps the one rule that would have saved him (if it holds on unseen data)
+  const ruleLines = [];
+  for (const h of st.hired) {
+    const a = applicant(h.id), split = byId[h.id]?.a._split;
+    if (!a || !split) continue;
+    const day0 = new Date(Date.parse(`${split}T12:00:00Z`) - 86400e3).toISOString().slice(0, 10);
+    const rv = hiring.selfReview(a, series, { p: h.p, mood, split, before: day0 });
+    if (rv) {
+      h.rule = rv.rule;
+      ruleLines.push(`🎓 ${a.flag} ${a.name} راجع خسايره وتعلم قاعدة: "${rv.ar}" · نجاحه من ${Math.round(rv.before.rate * 100)}% إلى ${Math.round(rv.after.rate * 100)}% على النص اللي ما شافه`);
+    } else delete h.rule;
+  }
+  save();
+  const ruleText = ruleLines.length ? `📚 دروس من الأخطاء:\n${ruleLines.join("\n")}` : "📚 دروس من الأخطاء: ما لقوا قاعدة جديدة تحسن نتايجهم اليوم.";
   const aiText = aiLines.length ? `🤖 المساعد الذكي (فكرة FreqAI): يتعلم من صفقات كل محلل القديمة، ويفلتر الضعيفة. اشتغل مع:\n${aiLines.join("\n")}` : "🤖 المساعد الذكي (فكرة FreqAI): ما حسّن نتايج أي محلل على النص اللي ما شافه، فما شغلته اليوم.";
   const fired = [...before].filter((id) => !st.hired.some((h) => h.id === id)).map((id) => applicant(id)?.name || id);
   save();
@@ -1377,7 +1391,7 @@ async function hire({ lab = false } = {}) {
     return `${x?.a.flag || ""} ${x?.a.name || h.id}${x?.live.n ? ` (سجله الحقيقي ${x.live.w} من ${x.live.n})` : ""}`;
   }).join("، ")}`;
   const warns = st.hired.filter((h) => h.warn).map((h) => `${byId[h.id]?.a.name || h.id} (${h.warn}/5)`);
-  return `${hiring.resultsText(results, bar, { born: st.labBorn, fired })}\n\n${coreLine}\n\n${aiText}${warns.length ? `\n⚠️ ما نجح بمقابلة اليوم بس باقي بالفريق: ${warns.join("، ")}` : ""}\n\n(${series.length} سهم، آخر سنة)${st.hired.length ? "\n\nالفريق الأجنبي يرسل توصياته كل يوم قبل الافتتاح (5:25 العصر بتوقيت الكويت)، وتنحسب نتايجهم مع الفريق." : ""}`;
+  return `${hiring.resultsText(results, bar, { born: st.labBorn, fired })}\n\n${coreLine}\n\n${aiText}\n\n${ruleText}${warns.length ? `\n⚠️ ما نجح بمقابلة اليوم بس باقي بالفريق: ${warns.join("، ")}` : ""}\n\n(${series.length} سهم، آخر سنة)${st.hired.length ? "\n\nالفريق الأجنبي يرسل توصياته كل يوم قبل الافتتاح (5:25 العصر بتوقيت الكويت)، وتنحسب نتايجهم مع الفريق." : ""}`;
 }
 // the hired ones join the team (their office, their record, the scorecard)
 function hiredIntoTeam() {
@@ -1408,10 +1422,13 @@ async function foreign() {
       continue;
     }
     const found = [];
-    let waiting = 0, learned = 0, aiSkipped = 0;
+    let waiting = 0, learned = 0, aiSkipped = 0, ruled = 0;
     for (const b of series) {
       const cl = hiring.closes(b), i = b.length - 1;
-      const sx = hiring.setupAt(a, b, i, cl, h.p, mood);
+      const sx0 = hiring.setupAt(a, b, i, cl, h.p, mood);
+      // 🎓 his own lesson from his losses
+      const sx = sx0 && h.rule && hiring.FILTERS[h.rule] && !hiring.FILTERS[h.rule].ok(b, i, cl, mood) ? null : sx0;
+      if (sx0 && !sx) ruled++;
       if (!sx) {
         if (h.p?.mkt === "up" && hiring.setupAt(a, b, i, cl, { ...h.p, mkt: "any" }, mood)) waiting++;
         continue;
@@ -1462,6 +1479,7 @@ async function foreign() {
       learned ? `🎓 تجاهلت ${learned} من نوع خسرت فيه قبل.` : "",
       aiSkipped ? `🤖 المساعد الذكي شال ${aiSkipped} ${aiSkipped === 1 ? "سهم" : "أسهم"} فرصتها ضعيفة.` : "",
       vetoed ? `🐻 فريق المخاطر رفض ${vetoed} بعد النقاش.` : "",
+      ruled ? `📚 تركت ${ruled} بسبب درس تعلمته من خسايري: "${hiring.FILTERS[h.rule].ar}".` : "",
     ].filter(Boolean).join("\n\n"));
   }
   return [...parts, "الهدف والوقف من أسلوب المحلل اللي نجح فيه بالاختبار. تحليل، مو توصية، والقرار لك."].join("\n\n━━━━━━━━━━\n\n");

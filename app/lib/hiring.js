@@ -474,14 +474,20 @@ const NAMES = [
 // an applicant from the lab's record { id, base, filters, name, flag }
 export function variant(def, base = APPLICANTS.find((a) => a.id === def.base)) {
   if (!base) return null;
-  const fs = def.filters.map((k) => FILTERS[k]).filter(Boolean);
+  const fs = (def.filters || []).map((k) => FILTERS[k]).filter(Boolean);
+  // 🤝 two styles learning from each other: both must see the setup the same day
+  const b2 = def.base2 ? APPLICANTS.find((a) => a.id === def.base2) : null;
+  const p2 = b2 ? combos(b2.grid)[0] : null;
+  const extra = [b2 ? `ومع تأكيد أسلوب ${b2.name} (${b2.style})` : "", ...fs.map((f) => f.ar)].filter(Boolean).join(" و");
   return {
     id: def.id, name: def.name, flag: def.flag, lab: true, base: base.id,
-    style: `${base.style} ${fs.map((f) => f.ar).join(" و")}`,
-    about: `طوّره المختبر من أسلوب ${base.name}: ${fs.map((f) => f.ar).join(" و")}`,
+    style: `${base.style}${extra ? ` ${extra}` : ""}`,
+    about: `طوّره المختبر من أسلوب ${base.name}${extra ? `: ${extra}` : ""}`,
     grid: base.grid,
     setup(b, i, cl, p, mood = {}) {
-      return fs.every((f) => f.ok(b, i, cl, mood)) ? base.setup(b, i, cl, p) : null;
+      if (!fs.every((f) => f.ok(b, i, cl, mood))) return null;
+      if (b2 && !b2.setup(b, i, cl, p2, mood)) return null;
+      return base.setup(b, i, cl, p);
     },
   };
 }
@@ -498,6 +504,15 @@ export function lab(series, { mood = {}, bar = 0.6, k = 8, seed = "", tried = []
   const ideas = [];
   for (let guard = 0; ideas.length < k && guard < 500; guard++) {
     const base = bases[Math.floor(rand() * bases.length)];
+    // a third of the ideas pair two styles (they learn from each other); the rest add filters
+    if (rand() < 0.34) {
+      const base2 = bases[Math.floor(rand() * bases.length)];
+      if (base2 === base) continue;
+      const key = `${base}&${base2}`;
+      if (tried.includes(key) || ideas.some((x) => x.key === key)) continue;
+      ideas.push({ key, base, base2, filters: [] });
+      continue;
+    }
     const f1 = fk[Math.floor(rand() * fk.length)], f2 = rand() < 0.5 ? fk[Math.floor(rand() * fk.length)] : null;
     const filters = [...new Set([f1, f2].filter(Boolean))].sort();
     const key = `${base}+${filters.join("+")}`;
@@ -507,7 +522,7 @@ export function lab(series, { mood = {}, bar = 0.6, k = 8, seed = "", tried = []
   const free = NAMES.filter(([, n]) => !used.includes(n));
   const born = [];
   for (const idea of ideas) {
-    const def = { id: `lab-${idea.key}`, base: idea.base, filters: idea.filters, flag: "🧪", name: "?" };
+    const def = { id: `lab-${idea.key}`, base: idea.base, ...(idea.base2 ? { base2: idea.base2 } : {}), filters: idea.filters, flag: "🧪", name: "?" };
     const app = variant(def);
     const iv = interview({ ...app, setup: (b, i, cl, p) => app.setup(b, i, cl, p, mood) }, series, { mood, bar, from });
     // the harder bar: over the bar and making money on both halves
@@ -520,3 +535,22 @@ export function lab(series, { mood = {}, bar = 0.6, k = 8, seed = "", tried = []
 }
 
 export const _test = { rsiAt, ma, atr, volRel };
+
+// 🎓 learning from his own losses: which one plain rule (one of the lab's filters) would have kept
+// him out of the most losing trades on the first half of the year, without costing the winners?
+// Kept only if, on the second half (unseen), the trades it lets through won more AND made more.
+// → { rule, before, after } or null
+export function selfReview(app, series, { p = {}, mood = {}, split, before: toDay, from = 200 } = {}) {
+  if (!split) return null;
+  const withRule = (k) => ({ ...app, setup: (b, i, cl, pp, m = {}) => (FILTERS[k].ok(b, i, cl, m) ? app.setup(b, i, cl, pp, m) : null) });
+  const base0 = exam(app, series, { p, mood, from, toDay });
+  let best = null;
+  for (const k of Object.keys(FILTERS)) {
+    const r = exam(withRule(k), series, { p, mood, from, toDay });
+    if (r.n >= 30 && r.avgR > base0.avgR && r.rate > base0.rate && (!best || r.avgR > best.r.avgR)) best = { k, r };
+  }
+  if (!best) return null;
+  const before = exam(app, series, { p, mood, from, fromDay: split });
+  const after = exam(withRule(best.k), series, { p, mood, from, fromDay: split });
+  return after.n >= 30 && after.rate > before.rate && after.avgR > before.avgR ? { rule: best.k, ar: FILTERS[best.k].ar, before, after } : null;
+}

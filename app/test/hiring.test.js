@@ -71,3 +71,14 @@ test("the kept indicators match the plain sums", () => {
     assert.ok(Math.abs(t.ma(cl, i, 10) - avg(cl.slice(i - 9, i + 1))) < 1e-9);
   }
 });
+
+test("🤝 two styles together, and 🎓 the lesson from the losses", () => {
+  const v = h.variant({ id: "lab-larry&oliver", base: "larry", base2: "oliver", filters: [], name: "يان", flag: "🇳🇱" });
+  assert.match(v.style, /ومع تأكيد أسلوب أوليفر/);
+  const day = (i) => Math.floor(Date.UTC(2025, 0, 1) / 1000) + i * 86400;
+  const b = Array.from({ length: 320 }, (_, i) => ({ time: day(i), open: 100 + Math.sin(i / 3) * 5 + i * 0.2, high: 103 + Math.sin(i / 3) * 5 + i * 0.2, low: 97 + Math.sin(i / 3) * 5 + i * 0.2, close: 100 + Math.sin(i / 3 + 0.5) * 5 + i * 0.2, volume: 1000 + (i % 7) * 300 }));
+  assert.ok(h.exam(v, [b]).n >= 0);
+  assert.equal(h.selfReview(h.APPLICANTS[0], [b], {}), null); // no split, no review
+  const r = h.selfReview(h.APPLICANTS[0], [b], { p: h.combos(h.APPLICANTS[0].grid)[0], split: "2025-08-01", before: "2025-07-31" });
+  assert.ok(r === null || (r.after.rate > r.before.rate && r.after.avgR > r.before.avgR));
+});
