@@ -1588,7 +1588,7 @@ export function todayText(rows, today) {
     "🎯 حقق الهدف · 🛑 ضرب الوقف · ⏳ شغالة · ⛔ ما وصل سعر الدخول",
   ].filter(Boolean).join("\n");
 }
-export function scoreText(rows, { today } = {}) {
+export function scoreText(rows, { today, full = false } = {}) {
   const by = Object.fromEntries(AG_SCORED.map((k) => [k, rows.filter((r) => r.agent === k)]));
   const cnt = (list, res) => list.filter((r) => r.res === res).length;
   const lines = [];
@@ -1605,7 +1605,8 @@ export function scoreText(rows, { today } = {}) {
   if (!lines.length) return `📊 حصاد اليوم\n\nما في توصيات من الفريق آخر 5 أيام.`;
   const hits = rows.filter((r) => r.at === today && (r.res === "win" || r.res === "loss"));
   const done = W + L + F;
-  const todayPart = todayText(rows, today);
+  // with the full report of the day above it, today's line here would only repeat it
+  const todayPart = full ? "" : todayText(rows, today);
   const learned = AG_SCORED.map((k) => ({ k, r: learn.record(k) })).filter((x) => x.r.n);
   const back = learn.backRecord("momentum");
   return [
@@ -1653,7 +1654,7 @@ async function scorecard(ms = Date.now()) {
   const todays = picks.filter((p) => p.day === today);
   const quotes = todays.length ? await safeQuotes([...new Set(todays.map((p) => p.code))], "stocks").catch(() => ({})) : {};
   const day = dayText(todays, { quotes, mem: st.live || {}, today });
-  return `${day}\n\n━━━━━━━━━━\n\n${scoreText(learn.score(picks, bars, { today, mkt: await marketMood() }), { today })}`;
+  return `${day}\n\n━━━━━━━━━━\n\n${scoreText(learn.score(picks, bars, { today, mkt: await marketMood() }), { today, full: true })}`;
 }
 
 // ---------- the clock ----------
