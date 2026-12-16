@@ -516,7 +516,7 @@ export function followText(picks, quotes, phase, buys = {}) {
 
 // today's quotes and buying share (the whole day and the last 15 minutes) for some codes
 async function liveState(codes, ms = Date.now()) {
-  const quotes = await nasdaqLiveQuotes(codes, "stocks").catch(() => ({}));
+  const quotes = await safeQuotes(codes, "stocks").catch(() => ({}));
   const buys = {}, recent = {};
   const share = (bars) => {
     const vol = bars.reduce((a, b) => a + b.volume, 0);
@@ -600,6 +600,34 @@ export function session(weekday, m) {
   if (m < 240 && wk) return "extended";
   return null;
 }
+// 🧹 a price that jumped more than 10% from the last close outside the regular session (thin trading
+// before or after the bell, or overnight) is held until a second look 5 minutes later shows the
+// same price (within 2%). One odd trade in the night doesn't fire a target, a stop or a "+19%".
+export function sanity(quotes, sess, mem, now = Date.now()) {
+  const out = {};
+  for (const [code, q] of Object.entries(quotes || {})) {
+    const prev = q?.price > 0 && Number.isFinite(q.changePct) ? q.price / (1 + q.changePct / 100) : null;
+    const jump = prev ? Math.abs(q.price / prev - 1) : 0;
+    if (sess === "regular" || jump <= 0.1) {
+      delete mem[code];
+      out[code] = q;
+      continue;
+    }
+    const seen = mem[code];
+    if (seen && now - seen.at >= 4 * 60e3 && Math.abs(q.price / seen.price - 1) <= 0.02) {
+      delete mem[code];
+      out[code] = q;
+    } else if (!seen || Math.abs(q.price / seen.price - 1) > 0.02) mem[code] = { price: q.price, at: now };
+  }
+  return out;
+}
+async function safeQuotes(codes, kind = "stocks") {
+  const n = parts(Date.now(), NY);
+  const raw = await nasdaqLiveQuotes(codes, kind);
+  st.oddPx ||= {};
+  return sanity(raw, session(n.weekday, Number(n.hour) * 60 + Number(n.minute)), st.oddPx);
+}
+
 // ---------- 📋 each analyst's table: today's picks, one line each, updated as they move ----------
 // One Telegram message per analyst a day, edited as targets are hit (no new message each time):
 // his name, his real record, every pick of the day with its entry, targets and stop, and where it stands.
@@ -633,7 +661,7 @@ async function updateTables(ms = Date.now()) {
   const today = nyDates(ms).today;
   const todays = (st.picks || []).filter((p) => p.day === today && AGENTS[p.agent] && p.stop > 0 && p.t1 > 0);
   if (!todays.length) return 0;
-  const quotes = await nasdaqLiveQuotes([...new Set(todays.map((p) => p.code))], "stocks").catch(() => ({}));
+  const quotes = await safeQuotes([...new Set(todays.map((p) => p.code))], "stocks").catch(() => ({}));
   st.tables = Object.fromEntries(Object.entries(st.tables || {}).filter(([k]) => k.split("|")[1] >= today));
   let n = 0;
   for (const agent of [...new Set(todays.map((p) => p.agent))]) {
@@ -719,8 +747,13 @@ export function mineMoveEvents(list, quotes = {}, mem = {}, { day = "", step = 1
 async function mineMoves(ms = Date.now()) {
   const list = trades.list().filter((t) => t.mine && t.market !== "kw");
   if (!list.length) return 0;
-  const quotes = await nasdaqLiveQuotes([...new Set(list.map((t) => t.code))], "stocks").catch(() => ({}));
+  const quotes = await safeQuotes([...new Set(list.map((t) => t.code))], "stocks").catch(() => ({}));
   st.mine ||= {};
+  // once: forget the reference price the odd night print of 16 December left behind
+  if (!st.oddFix) {
+    st.mine = {};
+    st.oddFix = 1;
+  }
   const ev = mineMoveEvents(list, quotes, st.mine, { day: nyDates(ms).today, acts: st.ar || {} });
   save();
   for (const t of ev) if (kwwatch.settings().telegram) await kwwatch.sendTelegram(t, null).catch(() => {});

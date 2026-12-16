@@ -417,3 +417,16 @@ test("💰 the size and 🛡️ the protections", async () => {
   assert.equal(cooled("CCC", mem, now), true);
   assert.equal(cooled("DDD", mem, now), false);
 });
+
+test("🧹 an odd price outside the session waits for a second look", async () => {
+  const { sanity } = await import("../lib/agents.js");
+  const mem = {};
+  const odd = { UBER: { price: 68.59, changePct: 19.1 } };
+  assert.deepEqual(sanity(odd, "extended", mem, 0), {});
+  assert.deepEqual(sanity({ UBER: { price: 58.02, changePct: 0.7 } }, "extended", mem, 60e3), { UBER: { price: 58.02, changePct: 0.7 } });
+  // a real jump: the same price 5 minutes later
+  assert.deepEqual(sanity(odd, "extended", mem, 0), {});
+  assert.deepEqual(sanity({ UBER: { price: 68.9, changePct: 19.6 } }, "extended", mem, 5 * 60e3), { UBER: { price: 68.9, changePct: 19.6 } });
+  // the regular session: taken as is
+  assert.deepEqual(sanity(odd, "regular", {}, 0), odd);
+});
