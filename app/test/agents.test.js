@@ -430,3 +430,22 @@ test("🧹 an odd price outside the session waits for a second look", async () =
   // the regular session: taken as is
   assert.deepEqual(sanity(odd, "regular", {}, 0), odd);
 });
+
+test("📑 the full report of the day, and the table's summary", async () => {
+  const { dayText, tableText } = await import("../lib/agents.js");
+  const picks = [
+    { agent: "tech", code: "AAA", day: "2026-12-17", price: 10, entry: 10, stop: 9, t1: 11, targets: [11, 12] },
+    { agent: "tech", code: "BBB", day: "2026-12-17", price: 20, entry: 20, stop: 19, t1: 21, targets: [21] },
+    { agent: "momentum", code: "CCC", day: "2026-12-17", price: 30, entry: 31, stop: 29, t1: 33, targets: [33] },
+  ];
+  const quotes = { AAA: { price: 11.5 }, BBB: { price: 18 }, CCC: { price: 30 } };
+  const d = dayText(picks, { quotes, today: "2026-12-17" });
+  assert.match(d, /🏆 الفريق: 3 توصية · ✅ 1 حققت · 🛑 1 وقف · 🟢 0 شغالة · ⏳ 1 ما دخلت/);
+  assert.match(d, /📈 سالم: 2 توصية · ✅ 1 · 🛑 1/);
+  assert.match(d, /🥇 أحسن سهم: AAA \(\+15%/);
+  assert.match(d, /💰 لو اتبعت كل التوصيات بالحجم المقترح/);
+  const t = tableText("tech", picks.slice(0, 2), { quotes, today: "2026-12-17" });
+  assert.match(t, /📊 ✅ 1 حققت · 🛑 1 وقف/);
+  assert.match(t, /\[درجة C · 50%\]/);
+  assert.match(dayText([], { today: "x" }), /ما في توصيات اليوم/);
+});

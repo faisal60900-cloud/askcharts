@@ -631,31 +631,82 @@ async function safeQuotes(codes, kind = "stocks") {
 // ---------- 📋 each analyst's table: today's picks, one line each, updated as they move ----------
 // One Telegram message per analyst a day, edited as targets are hit (no new message each time):
 // his name, his real record, every pick of the day with its entry, targets and stop, and where it stands.
+// where one pick stands now: its targets reached, its stop, its move, and the money on the suggested size
+export function pickState(p, px, mem = {}) {
+  const entry = p.entry || (p.lo && p.hi ? (p.lo + p.hi) / 2 : p.price);
+  const R = p.t1 && entry > 0 && p.stop ? p.t1 - entry : 0;
+  const T = (p.targets?.length ? p.targets : R > 0 ? [p.t1, p.t1 + R, p.t1 + 2 * R].map((v) => Math.round(v * 100) / 100) : [p.t1]).filter((v) => v > 0);
+  const key = (k) => mem[`${p.agent}|${p.code}|${p.day}|${k}`];
+  const hit = T.reduce((n, _, j) => (key(`t${j + 1}`) || (px && px >= T[j]) ? j + 1 : n), 0);
+  const stopped = !hit && !!(key("stop") || (px && p.stop && px <= p.stop));
+  const started = !!(hit || stopped || (px && (p.entry ? px >= p.entry : p.lo ? px >= p.lo : true)));
+  const state = stopped ? "stop" : hit && hit === T.length ? "all" : hit ? "hit" : started ? "open" : "wait";
+  const status = { stop: "🛑 ضرب الوقف", all: "🎉 حقق كل الأهداف", hit: `✅ حقق الهدف ${ORD[hit - 1] || hit}${key("back") ? " ثم رجع للدخول" : ""}`, open: "🟢 شغالة", wait: "⏳ ما وصل الدخول" }[state];
+  // the result: at the stop if it was hit, else the price now (only once it started)
+  const exit = stopped ? p.stop : px;
+  const pct = started && exit && entry > 0 ? ((exit - entry) / entry) * 100 : null;
+  const sh = sharesFor(entry, p.stop);
+  return { entry, T, hit, state, status, started, px, pct, sh, usd: pct != null ? sh * (exit - entry) : 0 };
+}
+export function sharesFor(entry, stop, { capitalKD = st.capitalKD || 41000, risk = st.riskPct || 1 } = {}) {
+  if (!(entry > 0) || !(stop > 0) || stop >= entry) return 0;
+  const usd = capitalKD * KWD;
+  return Math.max(0, Math.min(Math.floor((usd * risk) / 100 / (entry - stop)), Math.floor((usd * 0.2) / entry)));
+}
+const kdOf = (usd) => `${usd >= 0 ? "+" : "−"}${Math.round(Math.abs(usd) / KWD).toLocaleString("en-US")} د.ك`;
+const sumLine = (S) => {
+  const c = (k) => S.filter((x) => x.state === k).length;
+  return `✅ ${c("hit") + c("all")} حققت · 🛑 ${c("stop")} وقف · 🟢 ${c("open")} شغالة · ⏳ ${c("wait")} ما دخلت`;
+};
+
+// 📋 one analyst's table for the day
 export function tableText(agent, picks, { quotes = {}, mem = {}, today, record = null } = {}) {
   const a = AGENTS[agent] || { icon: "👤", name: agent, ar: "" };
+  const S = picks.map((p) => pickState(p, quotes[p.code]?.price > 0 ? quotes[p.code].price : null, mem));
   const rows = picks.map((p, i) => {
-    const q = quotes[p.code];
-    const px = q?.price > 0 ? q.price : null;
-    const entry = p.entry || (p.lo && p.hi ? (p.lo + p.hi) / 2 : p.price);
-    const R = p.t1 && entry > 0 && p.stop ? p.t1 - entry : 0;
-    const T = (p.targets?.length ? p.targets : R > 0 ? [p.t1, p.t1 + R, p.t1 + 2 * R].map((v) => Math.round(v * 100) / 100) : [p.t1]).filter((v) => v > 0);
-    const key = (k) => mem[`${p.agent}|${p.code}|${p.day}|${k}`];
-    const hit = T.reduce((n, _, j) => (key(`t${j + 1}`) || (px && px >= T[j]) ? j + 1 : n), 0);
-    const stopped = !hit && (key("stop") || (px && p.stop && px <= p.stop));
-    const started = hit || stopped || (px && (p.entry ? px >= p.entry : p.lo ? px >= p.lo : true));
-    const status = stopped ? "🛑 ضرب الوقف" : hit === T.length && T.length ? "🎉 حقق كل الأهداف" : hit ? `✅ حقق الهدف ${ORD[hit - 1] || hit}${key("back") ? " ثم رجع للدخول" : ""}` : started ? "🟢 شغالة" : "⏳ ما وصل الدخول";
-    const tg = T.map((t, j) => `${n2(t)}$ ${j < hit ? "✅" : "⏳"}`).join(" | ");
-    const move = px && entry > 0 ? ` · الحين ${n2(px)}$ (${px >= entry ? "+" : ""}${n2(((px - entry) / entry) * 100, 1)}%)` : "";
-    return `${i + 1}) ${p.code} · دخول ${n2(entry)}$ · 🛑 ${p.stop ? `${n2(p.stop)}$` : "—"}\n   🎯 ${tg || "—"}\n   ${status}${move}`;
+    const x = S[i];
+    const tg = x.T.map((t, j) => `${n2(t)}$ ${j < x.hit ? "✅" : "⏳"}`).join(" | ");
+    const move = x.px && x.entry > 0 ? ` · الحين ${n2(x.px)}$ (${x.px >= x.entry ? "+" : ""}${n2(((x.px - x.entry) / x.entry) * 100, 1)}%)` : "";
+    const money = x.pct != null && x.sh ? ` · ${kdOf(x.usd)} على ${x.sh} سهم` : "";
+    return `${i + 1}) ${p.code} · دخول ${n2(x.entry)}$ · 🛑 ${p.stop ? `${n2(p.stop)}$` : "—"}\n   🎯 ${tg || "—"}\n   ${x.status}${move}${money}`;
   });
-  const done = picks.length;
+  const done = S.filter((x) => x.state === "hit" || x.state === "all").length, lost = S.filter((x) => x.state === "stop").length;
+  const usd = S.reduce((t, x) => t + x.usd, 0);
   return [
     `📋 جدول توصيات ${a.icon} ${a.name}${a.ar ? ` · ${a.ar}` : ""}`,
     `📅 ${today}${record?.n ? ` · 🏆 سجله الحقيقي: ${record.w} من ${record.n} (${Math.round(record.rate * 100)}%)` : ""}`,
+    `📊 ${sumLine(S)}${done + lost ? ` · ${grade(done / (done + lost), done + lost)}` : ""}`,
+    S.some((x) => x.pct != null) ? `💰 لو اتبعت الحجم المقترح: ${kdOf(usd)}` : "",
     rows.join("\n\n") || "ما في توصيات اليوم.",
-    `(${done} ${done === 1 ? "توصية" : "توصيات"} · يتحدث تلقائيًا · تحليل، مو توصية، والقرار لك)`,
-  ].join("\n\n");
+    `(${picks.length} ${picks.length === 1 ? "توصية" : "توصيات"} · يتحدث تلقائيًا · تحليل، مو توصية، والقرار لك)`,
+  ].filter(Boolean).join("\n\n");
 }
+
+// 📑 the full report of the day: every analyst in one table, the money, the best and the worst
+export function dayText(picks, { quotes = {}, mem = {}, today } = {}) {
+  if (!picks.length) return "📑 التقرير الكامل لليوم: ما في توصيات اليوم.";
+  const ags = [...new Set(picks.map((p) => p.agent))].filter((k) => AGENTS[k]);
+  const all = [];
+  const lines = ags.map((k) => {
+    const mine = picks.filter((p) => p.agent === k);
+    const S = mine.map((p) => ({ p, ...pickState(p, quotes[p.code]?.price > 0 ? quotes[p.code].price : null, mem) }));
+    all.push(...S);
+    const w = S.filter((x) => x.state === "hit" || x.state === "all").length, l = S.filter((x) => x.state === "stop").length;
+    const usd = S.reduce((t, x) => t + x.usd, 0);
+    return `${AGENTS[k].icon} ${AGENTS[k].name}: ${mine.length} توصية · ✅ ${w} · 🛑 ${l} · 🟢 ${S.filter((x) => x.state === "open").length} · ⏳ ${S.filter((x) => x.state === "wait").length} · ${w + l ? grade(w / (w + l), w + l) : "(ما انتهت)"}${S.some((x) => x.pct != null) ? ` · ${kdOf(usd)}` : ""}`;
+  });
+  const moved = all.filter((x) => x.pct != null).sort((a, b) => b.pct - a.pct);
+  const W = all.filter((x) => x.state === "hit" || x.state === "all").length, L = all.filter((x) => x.state === "stop").length;
+  const usd = all.reduce((t, x) => t + x.usd, 0);
+  return [
+    `📑 التقرير الكامل لليوم · ${today}`,
+    `🏆 الفريق: ${all.length} توصية · ${sumLine(all)}${W + L ? ` · ${grade(W / (W + L), W + L)}` : ""}`,
+    moved.length ? `💰 لو اتبعت كل التوصيات بالحجم المقترح: ${kdOf(usd)} (راس مالك ${(st.capitalKD || 41000).toLocaleString("en-US")} د.ك، مخاطرة ${st.riskPct || 1}% بالصفقة)` : "",
+    `👥 كل محلل:\n${lines.join("\n")}`,
+    moved.length ? `🥇 أحسن سهم: ${moved[0].p.code} (${moved[0].pct >= 0 ? "+" : ""}${n2(moved[0].pct, 1)}%، ${AGENTS[moved[0].p.agent]?.name})${moved.length > 1 ? `\n🥉 أسوأ سهم: ${moved.at(-1).p.code} (${moved.at(-1).pct >= 0 ? "+" : ""}${n2(moved.at(-1).pct, 1)}%، ${AGENTS[moved.at(-1).p.agent]?.name})` : ""}` : "",
+  ].filter(Boolean).join("\n\n");
+}
+
 async function updateTables(ms = Date.now()) {
   if (!kwwatch.settings().telegram) return 0;
   const today = nyDates(ms).today;
@@ -1599,7 +1650,10 @@ async function scorecard(ms = Date.now()) {
   const picks = st.picks.filter((p) => AG_SCORED.includes(p.agent) && p.day >= from && p.day <= today && p.stop > 0 && p.t1 > 0);
   const bars = {};
   for (const c of [...new Set(picks.map((p) => p.code))]) bars[c] = (await getCandles(`US:${c}`, "1D", 260).catch(() => ({ candles: [] }))).candles || [];
-  return scoreText(learn.score(picks, bars, { today, mkt: await marketMood() }), { today });
+  const todays = picks.filter((p) => p.day === today);
+  const quotes = todays.length ? await safeQuotes([...new Set(todays.map((p) => p.code))], "stocks").catch(() => ({})) : {};
+  const day = dayText(todays, { quotes, mem: st.live || {}, today });
+  return `${day}\n\n━━━━━━━━━━\n\n${scoreText(learn.score(picks, bars, { today, mkt: await marketMood() }), { today })}`;
 }
 
 // ---------- the clock ----------
