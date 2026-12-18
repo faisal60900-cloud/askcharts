@@ -988,7 +988,7 @@ async function reviewOne(code, f, prev) {
   const q = (await nasdaqLiveQuotes([code], "stocks").catch(() => ({})))[code];
   const close = (await getCandles(`US:${code}`, "1D", 3).catch(() => ({ candles: [] }))).candles?.at(-2)?.close;
   const move = q?.price > 0 && close > 0 ? (q.price / close - 1) * 100 : null;
-  const review = await write(earnrev.SYSTEM, earnrev.prompt(code, now, before, { surprise: s, move }), { maxTokens: 3000 });
+  const review = await write(earnrev.SYSTEM, earnrev.prompt(code, now, before, { surprise: s, move }), { maxTokens: 3000, cheap: true });
   if (!review) throw new Error(`الذكاء الاصطناعي ما رد: ${aiw.lastError || "بدون سبب"}`);
   return earnrev.text(code, f, review, { price: q?.price, move, surprise: s });
 }
