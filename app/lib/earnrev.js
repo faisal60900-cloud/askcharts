@@ -48,20 +48,41 @@ export async function filings(code, { fetchImpl = fetch } = {}) {
   const cik = await cikOf(code, fetchImpl);
   if (!cik) return [];
   const url = `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${cik}&type=8-K&dateb=&owner=include&count=40&output=atom`;
-  const res = await fetchImpl(url, { headers: UA, signal: AbortSignal.timeout(20000) });
-  if (!res.ok) throw new Error(`sec ${res.status}`);
-  return parse8K(await res.text()).filter((e) => e.results);
+  const xml = await get(url, fetchImpl);
+  if (xml == null) throw new Error("sec ما رد");
+  return parse8K(xml).filter((e) => e.results);
 }
 
+// The exhibits of a filing from its index page: [{ name, type }] (the type column says EX-99.1).
+export function exhibits(html) {
+  return [...String(html || "").matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)]
+    .map((m) => ({ name: m[1].match(/href="[^"]*\/([^"/]+\.html?)"/i)?.[1] || "", type: [...m[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((c) => c[1].replace(/<[^>]+>/g, "").trim()).find((c) => /^EX-|^8-K/i.test(c)) || "" }))
+    .filter((r) => r.name && r.type);
+}
+// two tries: the SEC sometimes answers slowly
+async function get(url, fetchImpl, as = "text", ms = 25000) {
+  for (let k = 0; k < 2; k++) {
+    try {
+      const r = await fetchImpl(url, { headers: UA, signal: AbortSignal.timeout(ms) });
+      if (r.ok) return as === "json" ? r.json() : r.text();
+      if (r.status === 404) return null;
+    } catch (e) { if (k) throw e; }
+    await new Promise((res) => setTimeout(res, 1500));
+  }
+  return null;
+}
 // The press release (Exhibit 99.1) of one filing, as text (at most `max` characters).
 export async function release(f, { fetchImpl = fetch, max = 30000 } = {}) {
   const dir = f.link.replace(/\/[^/]*-index\.html?$/, "");
-  const idx = await fetchImpl(`${dir}/index.json`, { headers: UA, signal: AbortSignal.timeout(20000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  const names = (idx?.directory?.item || []).map((i) => i.name).filter((n) => /\.html?$/i.test(n) && !/index/i.test(n));
-  const ex = names.find((n) => /ex-?99(?:[._-]?0?1)?\b|ex991|exhibit-?99/i.test(n)) || names.find((n) => /99/.test(n));
-  if (!ex) return "";
-  const html = await fetchImpl(`${dir}/${ex}`, { headers: UA, signal: AbortSignal.timeout(30000) }).then((r) => (r.ok ? r.text() : "")).catch(() => "");
-  return plain(html).slice(0, max);
+  const ex = exhibits(await get(f.link, fetchImpl).catch(() => ""));
+  let name = (ex.find((r) => /^EX-99\.?1?$/i.test(r.type) || /^EX-99\.1/i.test(r.type)) || ex.find((r) => /^EX-99/i.test(r.type)))?.name;
+  if (!name) {
+    const idx = await get(`${dir}/index.json`, fetchImpl, "json").catch(() => null);
+    const names = (idx?.directory?.item || []).map((i) => i.name).filter((n) => /\.html?$/i.test(n) && !/index/i.test(n));
+    name = names.find((n) => /ex-?99(?:[._-]?0?1)?\b|ex991|exhibit-?99/i.test(n)) || names.find((n) => /99|pr\.htm|press/i.test(n));
+  }
+  if (!name) return "";
+  return plain(await get(`${dir}/${name}`, fetchImpl, "text", 40000).catch(() => "")).slice(0, max);
 }
 
 export const SYSTEM = "أنت نورة، محللة نتائج شركات أمريكية لمستثمر كويتي. تكتبين بالعربي الخليجي البسيط وبدقة، من البيان نفسه بس، بدون تأليف أرقام. رموز الأسهم بالإنجليزي، والباقي عربي. ما تعطين نصيحة شراء أو بيع.";

@@ -53,3 +53,10 @@ test("prompt and message carry the comparison, the guidance ask and the source",
   assert.match(m, /🔴 -3\.2%/);
   assert.match(m, /القرار لك/);
 });
+
+test("the filing's exhibits by their type column (a press release not named 99)", async () => {
+  const { exhibits } = await import("../lib/earnrev.js");
+  const html = `<table class="tableFile"><tr><th>Seq</th></tr><tr><td>1</td><td>8-K</td><td><a href="/Archives/edgar/data/1045810/x/nvda-20261117.htm">nvda-20261117.htm</a></td><td>8-K</td></tr><tr><td>2</td><td>PRESS RELEASE</td><td><a href="/Archives/edgar/data/1045810/x/q3fy27pr.htm">q3fy27pr.htm</a></td><td>EX-99.1</td></tr></table>`;
+  const r = exhibits(html);
+  assert.deepEqual(r.find((x) => /EX-99/.test(x.type)), { name: "q3fy27pr.htm", type: "EX-99.1" });
+});

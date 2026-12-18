@@ -23,6 +23,7 @@ import * as holders from "./holders.js";
 import * as earnrev from "./earnrev.js";
 import * as ml from "./ml.js";
 import { write, ANALYST } from "./ai-write.js";
+import * as aiw from "./ai-write.js";
 import { nasdaqEarnings, nasdaqSurprise, nasdaqLiveQuotes, getCandles, nasdaqScreener } from "./providers.js";
 import { news as newsOf, financials } from "./market-info.js";
 import * as value from "./value.js";
@@ -980,7 +981,7 @@ async function watchHolders() {
 const myUS = () => [...new Set([...trades.list().filter((t) => t.mine && t.market !== "kw").map((t) => t.code), ...usflow.follow()])];
 async function reviewOne(code, f, prev) {
   const now = await earnrev.release(f);
-  if (!now) return null;
+  if (!now) throw new Error(`ما لقيت البيان بالإفصاح (${f.date})`);
   const before = prev ? await earnrev.release(prev, { max: 12000 }).catch(() => "") : "";
   const surp = await nasdaqSurprise(code).catch(() => []);
   const s = surp[0] && Number.isFinite(surp[0].surprise) ? `آخر ربع: ربحية السهم ${surp[0].eps}$ والمتوقع ${surp[0].forecast}$ (${surp[0].surprise >= 0 ? "+" : ""}${Math.round(surp[0].surprise)}%) · ${beatLine(surp)}` : "";
@@ -988,7 +989,7 @@ async function reviewOne(code, f, prev) {
   const close = (await getCandles(`US:${code}`, "1D", 3).catch(() => ({ candles: [] }))).candles?.at(-2)?.close;
   const move = q?.price > 0 && close > 0 ? (q.price / close - 1) * 100 : null;
   const review = await write(earnrev.SYSTEM, earnrev.prompt(code, now, before, { surprise: s, move }), { maxTokens: 3000 });
-  if (!review) return null;
+  if (!review) throw new Error(`الذكاء الاصطناعي ما رد: ${aiw.lastError || "بدون سبب"}`);
   return earnrev.text(code, f, review, { price: q?.price, move, surprise: s });
 }
 async function watchResults() {
@@ -1014,7 +1015,7 @@ export async function reviewNow(code) {
     if (!fs) continue;
     if (!fs.length) { out.push(`${c}: ما لقيت بيان نتائج له.`); continue; }
     const t = await reviewOne(c, fs[0], fs[1]).catch((e) => `${c}: ما قدرت أجهز المراجعة (${e.message})`);
-    out.push(t || `${c}: ما قدرت أكتب المراجعة (الذكاء الاصطناعي ما رد).`);
+    out.push(t);
   }
   return out.join("\n\n━━━━━━━━━━\n\n");
 }
