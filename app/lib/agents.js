@@ -20,6 +20,7 @@ import * as capitol from "./capitol.js";
 import * as econ from "./econ.js";
 import * as hiring from "./hiring.js";
 import * as holders from "./holders.js";
+import * as earnrev from "./earnrev.js";
 import * as ml from "./ml.js";
 import { write, ANALYST } from "./ai-write.js";
 import { nasdaqEarnings, nasdaqSurprise, nasdaqLiveQuotes, getCandles, nasdaqScreener } from "./providers.js";
@@ -974,6 +975,49 @@ async function watchHolders() {
   for (const [code, ev] of Object.entries(found)) if (kwwatch.settings().telegram) await kwwatch.sendTelegram(holders.text(code, ev, { price: q[code]?.price }), "us").catch(() => {});
   return Object.keys(found).length;
 }
+// 📑 نورة reads the results herself (the Earnings Reviewer of anthropics/financial-services): the
+// company's own press release, beside the previous quarter's, the moment it's filed. Your stocks only.
+const myUS = () => [...new Set([...trades.list().filter((t) => t.mine && t.market !== "kw").map((t) => t.code), ...usflow.follow()])];
+async function reviewOne(code, f, prev) {
+  const now = await earnrev.release(f);
+  if (!now) return null;
+  const before = prev ? await earnrev.release(prev, { max: 12000 }).catch(() => "") : "";
+  const surp = await nasdaqSurprise(code).catch(() => []);
+  const s = surp[0] && Number.isFinite(surp[0].surprise) ? `آخر ربع: ربحية السهم ${surp[0].eps}$ والمتوقع ${surp[0].forecast}$ (${surp[0].surprise >= 0 ? "+" : ""}${Math.round(surp[0].surprise)}%) · ${beatLine(surp)}` : "";
+  const q = (await nasdaqLiveQuotes([code], "stocks").catch(() => ({})))[code];
+  const close = (await getCandles(`US:${code}`, "1D", 3).catch(() => ({ candles: [] }))).candles?.at(-2)?.close;
+  const move = q?.price > 0 && close > 0 ? (q.price / close - 1) * 100 : null;
+  const review = await write(earnrev.SYSTEM, earnrev.prompt(code, now, before, { surprise: s, move }), { maxTokens: 3000 });
+  if (!review) return null;
+  return earnrev.text(code, f, review, { price: q?.price, move, surprise: s });
+}
+async function watchResults() {
+  const codes = myUS();
+  if (!codes.length) return 0;
+  st.earnRev ||= {};
+  const found = await earnrev.check(codes, st.earnRev);
+  save();
+  let n = 0;
+  for (const [code, { f, prev }] of Object.entries(found)) {
+    const t = await reviewOne(code, f, prev).catch(() => null);
+    if (t && kwwatch.settings().telegram) { await kwwatch.sendTelegram(t, "us").catch(() => {}); n++; }
+  }
+  return n;
+}
+// On demand: the latest results of one stock (or of each of yours)
+export async function reviewNow(code) {
+  const codes = code ? [code.toUpperCase()] : myUS();
+  if (!codes.length) return "ما عندك أسهم أمريكية بصفقاتك أو بالمتابعة. اكتب: مراجعة النتائج UBER";
+  const out = [];
+  for (const c of codes) {
+    const fs = await earnrev.filings(c).catch((e) => { out.push(`${c}: ما قدرت أوصل لإفصاحات الهيئة (${e.message})`); return null; });
+    if (!fs) continue;
+    if (!fs.length) { out.push(`${c}: ما لقيت بيان نتائج له.`); continue; }
+    const t = await reviewOne(c, fs[0], fs[1]).catch((e) => `${c}: ما قدرت أجهز المراجعة (${e.message})`);
+    out.push(t || `${c}: ما قدرت أكتب المراجعة (الذكاء الاصطناعي ما رد).`);
+  }
+  return out.join("\n\n━━━━━━━━━━\n\n");
+}
 async function averaging({ force = false } = {}) {
   const list = trades.list().filter((t) => t.mine && t.market !== "kw" && t.qty > 0 && t.entry > 0);
   const out = [];
@@ -1298,6 +1342,7 @@ async function run0(name, ms) {
     return `${n ? `👁️ وصلتك ${n} تنبيهات جديدة.` : "👁️ ما في جديد: لا شراء ولا بيع من داخل الشركات، ولا صناديق جديدة فوق 5%."}\n(أتابع: ${k.filter((x) => x.startsWith("first|")).map((x) => x.slice(6)).join("، ")} · ${k.filter((x) => x.startsWith("i|")).length} عملية مدراء و${k.filter((x) => x.startsWith("f|")).length} إفصاح صناديق محفوظة · ${probe})`;
   }
   if (name === "hireDaily") return hireDaily();
+  if (name === "review") return reviewNow();
   if (name === "econ") {
     const now = (await econ.events("this")).filter((e) => e.at > ms - 3600e3);
     const next = await econ.events("next");
@@ -1756,6 +1801,11 @@ async function tick() {
   if (work && nyMin >= 6 * 60 && nyMin < 20 * 60 && Date.now() - (st.holdAt || 0) >= 60 * 60e3) {
     st.holdAt = Date.now();
     await watchHolders().catch(() => {});
+  }
+  // 📑 the results of your stocks: the company's filing read the moment it's out (every 20 minutes, 6:00–20:00 New York)
+  if (work && nyMin >= 6 * 60 && nyMin < 20 * 60 && Date.now() - (st.revAt || 0) >= 20 * 60e3) {
+    st.revAt = Date.now();
+    await watchResults().catch(() => {});
   }
   // 🧮 after the close: is it the time to average down on your trade? (private, only when there's a signal)
   if (work && nyMin >= 16 * 60 + 10 && nyMin < 17 * 60 && st.avgDay !== nyDates().today) {
