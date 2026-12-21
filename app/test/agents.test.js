@@ -50,7 +50,7 @@ test("the insider purchases: parsed from OpenInsider, the biggest first, small o
   assert.doesNotMatch(t, /Sirius|Intel Corp|Tan Lip-Bu/);
   // with its business and levels, in Arabic
   const t2 = insidersText(rows, { since: "2026-10-29", acts: { SIRI: "راديو بالأقمار الصناعية" }, lv: { SIRI: { price: 29.4, lo: 28.5, hi: 29, stop: 27.6, targets: [30.2, 31, 31.8] } } });
-  assert.match(t2, /• SIRI · راديو بالأقمار الصناعية\n   💵 السعر: 29\.4\$\n   🟢 منطقة الشراء: 28\.5\$ – 29\$\n   🎯 الأهداف: 30\.2\$ · 31\$ · 31\.8\$\n   🛑 وقف الخسارة: 27\.6\$\n   (💰 الحجم المقترح: [\d,]+ سهم .*\n   )?👔 بيركشاير/);
+  assert.match(t2, /• SIRI · راديو بالأقمار الصناعية\n(   🕐 وقت التوصية: [^\n]*\n)?   💵 السعر: 29\.4\$\n   🟢 منطقة الشراء: 28\.5\$ – 29\$\n   🎯 الأهداف: 30\.2\$ · 31\$ · 31\.8\$\n   🛑 وقف الخسارة: 27\.6\$\n   (💰 الحجم المقترح: [\d,]+ سهم .*\n   )?👔 بيركشاير/);
   assert.ok(t.indexOf("SIRI") < t.indexOf("INTC"));
   assert.doesNotMatch(t, /TINY|SELL/);
   // the same trade by two related funds, once
@@ -141,7 +141,7 @@ test("the momentum analyst: yesterday's breakout on volume, near the high, over 
   assert.equal(r.entry, 72.14);
   assert.equal(r.stop, 69.65);
   assert.deepEqual(r.targets, [74.63, 77.12, 79.61]);
-  assert.match(momentumText([r], { ABC: "صناعة رقائق" }), /• ABC · صناعة رقائق\n   💵 السعر: 71\.8\$ \(\+[\d.]+%\)\n   🟢 الدخول فوق: 72\.14\$\n   🎯 الأهداف: 74\.63\$ · 77\.12\$ · 79\.61\$\n   🛑 وقف الخسارة: 69\.65\$\n   (💰 الحجم المقترح: [\d,]+ سهم .*\n   )?📊 سيولة [\d.]+ ضعف · شراء 90% · RSI \d+/);
+  assert.match(momentumText([r], { ABC: "صناعة رقائق" }), /• ABC · صناعة رقائق\n(   🕐 وقت التوصية: [^\n]*\n)?   💵 السعر: 71\.8\$ \(\+[\d.]+%\)\n   🟢 الدخول فوق: 72\.14\$\n   🎯 الأهداف: 74\.63\$ · 77\.12\$ · 79\.61\$\n   🛑 وقف الخسارة: 69\.65\$\n   (💰 الحجم المقترح: [\d,]+ سهم .*\n   )?📊 سيولة [\d.]+ ضعف · شراء 90% · RSI \d+/);
   // no breakout on ordinary volume
   b.at(-1).volume = 1e6;
   assert.equal(momentumRow("ABC", b), null);
@@ -212,7 +212,7 @@ test("a pick that confirms in the session: a message the moment it does, once; t
   const ev = liveEvents(picks, { quotes: { AAA: { price: 50.4, changePct: 2 }, CCC: { price: 75 }, EEE: { price: 27.9 } }, buys: { AAA: 66, CCC: 61 }, recent: { AAA: 71, CCC: 64 } }, mem, { AAA: "صناعة رقائق" });
   assert.equal(ev.length, 3);
   assert.match(ev[0], /^🚀 سعود · محلل الزخم\n⚡ فرصة الحين: AAA عدّى نقطة الدخول والشراء قوي \(اليوم 66%، وآخر 15 دقيقة 71%\)/);
-  assert.match(ev[0], /• AAA · صناعة رقائق\n   💵 السعر: 50\.4\$ \(\+2\.0%\)\n   🟢 الدخول فوق: 50\$\n   🎯 الأهداف: 52\$ · 54\$ · 56\$\n   🛑 وقف الخسارة: 48\$/);
+  assert.match(ev[0], /• AAA · صناعة رقائق\n(   🕐 وقت التوصية: [^\n]*\n)?   💵 السعر: 50\.4\$ \(\+2\.0%\)\n   🟢 الدخول فوق: 50\$\n   🎯 الأهداف: 52\$ · 54\$ · 56\$\n   🛑 وقف الخسارة: 48\$/);
   assert.match(ev[1], /^📈 سالم · المحلل الفني\n⚡ فرصة الحين: CCC داخل منطقة الشراء/);
   assert.match(ev[2], /🛑 EEE نزل تحت وقف الخسارة/);
   // the same again: nothing; the first target later: once
@@ -448,4 +448,11 @@ test("📑 the full report of the day, and the table's summary", async () => {
   assert.match(t, /📊 ✅ 1 حققت · 🛑 1 وقف/);
   assert.match(t, /\[درجة C · 50%\]/);
   assert.match(dayText([], { today: "x" }), /ما في توصيات اليوم/);
+});
+
+test("🕐 the pick's time in Kuwait, the way it's said", async () => {
+  const { clock } = await import("../lib/agents.js");
+  assert.equal(clock(Date.parse("2026-12-21T14:15:00Z")), "5:15 العصر");
+  assert.equal(clock(Date.parse("2026-12-21T21:05:00Z")), "12:05 بالليل");
+  assert.equal(clock(Date.parse("2026-12-21T06:30:00Z")), "9:30 الصبح");
 });

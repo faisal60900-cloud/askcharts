@@ -156,6 +156,7 @@ export function entryMessage(r, { market = null, note = null, reach = reachOf(),
   const away = p ? ((r.price - p.entryZone.to) / p.entryZone.to) * 100 : null;
   return [
     `🟢🇺🇸 إشارة شراء — ${r.code} (${r.en})`,
+    `🕐 وقت الإشارة: ${(() => { const [h, m] = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kuwait", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date()).split(":").map(Number); return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h >= 4 && h < 12 ? "الصبح" : h >= 12 && h < 15 ? "الظهر" : h >= 15 && h < 18 ? "العصر" : h >= 18 && h < 20 ? "المغرب" : "بالليل"}`; })()} (بتوقيت الكويت)`,
     sharia.tag(r.code),
     aboutLine(company),
     `السعر الآن: ${usd(r.price)} (${pct(r.changePct)} اليوم)`,

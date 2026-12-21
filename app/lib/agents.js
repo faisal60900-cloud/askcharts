@@ -282,10 +282,17 @@ export function sizeLine(entry, stop, { capitalKD = st.capitalKD || 41000, risk 
   const kd = (v) => Math.round(v / KWD).toLocaleString("en-US");
   return `💰 الحجم المقترح: ${sh.toLocaleString("en-US")} سهم (${kd(sh * entry)} د.ك) · لو ضرب الوقف تخسر ${kd(sh * (entry - stop))} د.ك (${risk}% من راس مالك)`;
 }
-export function stockBlock(code, { act = "", price, chg, entry, lo, hi, stop, targets = [], note = "", mine = false, fresh = false } = {}) {
+// 🕐 a time in Kuwait, the way you say it: "5:15 العصر"
+export function clock(ms = Date.now()) {
+  const [h, m] = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kuwait", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(ms)).split(":").map(Number);
+  const part = h >= 4 && h < 12 ? "الصبح" : h < 15 && h >= 12 ? "الظهر" : h >= 15 && h < 18 ? "العصر" : h >= 18 && h < 20 ? "المغرب" : "بالليل";
+  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${part}`;
+}
+export function stockBlock(code, { act = "", price, chg, entry, lo, hi, stop, targets = [], note = "", mine = false, fresh = false, at = Date.now() } = {}) {
   const size = mine ? "" : sizeLine(entry || (lo && hi ? (lo + hi) / 2 : price), stop);
   return [
     `• ${code}${mine ? " 💼" : ""}${act ? ` · ${act}` : ""}${sharia.tag(code) ? ` · ${sharia.tag(code)}` : ""}`,
+    !mine && at && (entry || (lo && hi) || stop) ? `   🕐 وقت التوصية: ${clock(at)} (بتوقيت الكويت)` : "",
     price > 0 ? `   💵 السعر: ${n2(price)}$${Number.isFinite(chg) ? ` (${pct(chg)})` : ""}` : "",
     entry ? `   🟢 الدخول فوق: ${n2(entry)}$` : lo && hi ? `   🟢 منطقة الشراء: ${n2(lo)}$ – ${n2(hi)}$` : "",
     targets.length ? `   🎯 الأهداف${fresh ? " (من السعر الحالي)" : ""}: ${targets.map((t) => `${n2(t)}$`).join(" · ")}` : "",
@@ -670,7 +677,7 @@ export function tableText(agent, picks, { quotes = {}, mem = {}, today, record =
     const tg = x.T.map((t, j) => `${n2(t)}$ ${j < x.hit ? "✅" : "⏳"}`).join(" | ");
     const move = x.px && x.entry > 0 ? ` · الحين ${n2(x.px)}$ (${x.px >= x.entry ? "+" : ""}${n2(((x.px - x.entry) / x.entry) * 100, 1)}%)` : "";
     const money = x.pct != null && x.sh ? ` · ${kdOf(x.usd)} على ${x.sh} سهم` : "";
-    return `${i + 1}) ${p.code} · 🟢 دخول ${n2(x.entry)}$ · 🛑 ${p.stop ? `${n2(p.stop)}$` : "—"}\n   🎯 ${tg || "—"}\n   ${x.status}${move}${money}`;
+    return `${i + 1}) ${p.code}${p.at ? ` · 🕐 ${clock(p.at)}` : ""} · 🟢 دخول ${n2(x.entry)}$ · 🛑 ${p.stop ? `${n2(p.stop)}$` : "—"}\n   🎯 ${tg || "—"}\n   ${x.status}${move}${money}`;
   });
   const done = S.filter((x) => x.state === "hit" || x.state === "all").length, lost = S.filter((x) => x.state === "stop").length;
   const usd = S.reduce((t, x) => t + x.usd, 0);
@@ -1190,7 +1197,7 @@ async function week(ms = Date.now()) {
 function pick(agent, code, { price = null, stop = null, t1 = null, ...extra } = {}) {
   const day = extra.day || nyDates().today;
   if (!(price > 0) || st.picks.some((p) => p.agent === agent && p.code === code && p.day === day)) return;
-  st.picks.push({ agent, code, day, price, stop, t1, ...extra });
+  st.picks.push({ agent, code, day, price, stop, t1, at: Date.now(), ...extra });
   st.picks = st.picks.slice(-300);
   save();
 }
