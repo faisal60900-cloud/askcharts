@@ -96,7 +96,7 @@ export function readingText({ market, stock }, row, r, note = null, today = null
     flowText(market, row, r, today),
     r?.demandZone ? `🟩 الدعم: ${$(r.demandZone.from)} – ${$(r.demandZone.to)}` : "",
     r?.supplyZone ? `🟥 المقاومة: ${$(r.supplyZone.from)} – ${$(r.supplyZone.to)}` : "",
-    p ? `🎯 منطقة الشراء: ${$(p.entryZone.from)} – ${$(p.entryZone.to)} · 🛑 الوقف: ${$(p.stop)}` : "",
+    p ? `🟢 منطقة الشراء: ${$(p.entryZone.from)} – ${$(p.entryZone.to)} · 🛑 الوقف: ${$(p.stop)}` : "",
     p?.targets?.length ? `الأهداف: ${p.targets.map((t) => `${$(t.price)} (${pct(t.pct)})`).join("، ")}` : "",
     row.entry ? "🟢 فيه إشارة شراء حسب شروط البوت الحين." : `⚪ ما فيه إشارة شراء الحين. ينقصه: ${lacks.join("، ") || "—"}`,
     note ? `🧠 المحلل:\n${note}` : "",

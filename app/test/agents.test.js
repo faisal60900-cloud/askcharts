@@ -158,9 +158,9 @@ test("the follow-up after the open: where each of today's picks stands", () => {
   ];
   const t = followText(picks, { AAA: { price: 50.6, changePct: 2.1 }, BBB: { price: 19.7, changePct: -0.4 }, CCC: { price: 75.2, changePct: -3.5 }, DDD: { price: 51, changePct: 1 }, EEE: { price: 27.5, changePct: -5 } }, "open", { AAA: 71 });
   assert.match(t, /^🔔 بعد الافتتاح بنص ساعة · متابعة توصيات اليوم/);
-  assert.match(t, /🚀 سعود:\n• AAA: 50\.6\$ \(\+2\.1% اليوم\) · شراء 71%\n   ✅ عدّى نقطة الدخول · الدخول 50\$ · الوقف 48\$ · الهدف 52\$/);
+  assert.match(t, /🚀 سعود:\n• AAA: 50\.6\$ \(\+2\.1% اليوم\) · شراء 71%\n   ✅ عدّى نقطة الدخول · 🟢 الدخول 50\$ · الوقف 48\$ · الهدف 52\$/);
   assert.match(t, /• BBB: [^\n]*\n   ⏳ للحين تحت نقطة الدخول/);
-  assert.match(t, /📈 سالم:\n• CCC: [^\n]*\n   ✅ داخل منطقة الشراء · المنطقة 74\.33–76\$/);
+  assert.match(t, /📈 سالم:\n• CCC: [^\n]*\n   ✅ داخل منطقة الشراء · 🟢 المنطقة 74\.33–76\$/);
   assert.match(t, /• DDD: [^\n]*\n   🎯 وصل الهدف الأول/);
   assert.match(t, /• EEE: [^\n]*\n   🛑 تحت الوقف/);
   assert.ok(t.indexOf("سعود") < t.indexOf("سالم"));
@@ -338,7 +338,7 @@ test("📋 an analyst's table: every pick with its targets and where it stands",
   const t = tableText("tech", picks, { quotes: { AAA: { price: 12.2 }, BBB: { price: 18.9 }, CCC: { price: 30.5 } }, today: "2026-12-11", record: { w: 6, n: 10, rate: 0.6 } });
   assert.match(t, /جدول توصيات 📈 سالم/);
   assert.match(t, /سجله الحقيقي: 6 من 10 \(60%\)/);
-  assert.match(t, /1\) AAA · دخول 10\$ · 🛑 9\$\n   🎯 11\$ ✅ \| 12\$ ✅ \| 13\$ ⏳\n   ✅ حقق الهدف الثاني/);
+  assert.match(t, /1\) AAA · 🟢 دخول 10\$ · 🛑 9\$\n   🎯 11\$ ✅ \| 12\$ ✅ \| 13\$ ⏳\n   ✅ حقق الهدف الثاني/);
   assert.match(t, /2\) BBB[\s\S]*🛑 ضرب الوقف/);
   assert.match(t, /3\) CCC[\s\S]*⏳ ما وصل الدخول/);
   assert.equal(grade(0.85, 4), "[درجة A+ · 85%]");

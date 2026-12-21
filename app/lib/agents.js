@@ -502,7 +502,7 @@ export function followText(picks, quotes, phase, buys = {}) {
       ? `${AGENTS[a].icon} ${AGENTS[a].name}:\n${by(a)
           .map((p) => {
             const q = quotes[p.code];
-            return `• ${p.code}: ${n2(q.price)}$${Number.isFinite(q.changePct) ? ` (${pct(q.changePct)} اليوم)` : ""}${buys[p.code] != null ? ` · شراء ${buys[p.code]}%` : ""}\n   ${status(p, q.price)}${p.entry ? ` · الدخول ${n2(p.entry)}$` : p.lo ? ` · المنطقة ${n2(p.lo)}–${n2(p.hi)}$` : ""} · الوقف ${n2(p.stop)}$ · الهدف ${n2(p.t1)}$`;
+            return `• ${p.code}: ${n2(q.price)}$${Number.isFinite(q.changePct) ? ` (${pct(q.changePct)} اليوم)` : ""}${buys[p.code] != null ? ` · شراء ${buys[p.code]}%` : ""}\n   ${status(p, q.price)}${p.entry ? ` · 🟢 الدخول ${n2(p.entry)}$` : p.lo ? ` · 🟢 المنطقة ${n2(p.lo)}–${n2(p.hi)}$` : ""} · الوقف ${n2(p.stop)}$ · الهدف ${n2(p.t1)}$`;
           })
           .join("\n")}`
       : "";
@@ -670,7 +670,7 @@ export function tableText(agent, picks, { quotes = {}, mem = {}, today, record =
     const tg = x.T.map((t, j) => `${n2(t)}$ ${j < x.hit ? "✅" : "⏳"}`).join(" | ");
     const move = x.px && x.entry > 0 ? ` · الحين ${n2(x.px)}$ (${x.px >= x.entry ? "+" : ""}${n2(((x.px - x.entry) / x.entry) * 100, 1)}%)` : "";
     const money = x.pct != null && x.sh ? ` · ${kdOf(x.usd)} على ${x.sh} سهم` : "";
-    return `${i + 1}) ${p.code} · دخول ${n2(x.entry)}$ · 🛑 ${p.stop ? `${n2(p.stop)}$` : "—"}\n   🎯 ${tg || "—"}\n   ${x.status}${move}${money}`;
+    return `${i + 1}) ${p.code} · 🟢 دخول ${n2(x.entry)}$ · 🛑 ${p.stop ? `${n2(p.stop)}$` : "—"}\n   🎯 ${tg || "—"}\n   ${x.status}${move}${money}`;
   });
   const done = S.filter((x) => x.state === "hit" || x.state === "all").length, lost = S.filter((x) => x.state === "stop").length;
   const usd = S.reduce((t, x) => t + x.usd, 0);
