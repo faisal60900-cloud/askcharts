@@ -211,9 +211,9 @@ test("a pick that confirms in the session: a message the moment it does, once; t
   assert.equal(liveEvents(picks, { quotes: { AAA: { price: 50.4 } }, buys: { AAA: 52 }, recent: { AAA: 70 } }, mem).length, 0);
   const ev = liveEvents(picks, { quotes: { AAA: { price: 50.4, changePct: 2 }, CCC: { price: 75 }, EEE: { price: 27.9 } }, buys: { AAA: 66, CCC: 61 }, recent: { AAA: 71, CCC: 64 } }, mem, { AAA: "صناعة رقائق" });
   assert.equal(ev.length, 3);
-  assert.match(ev[0], /^🚀 سعود · محلل الزخم\n⚡ فرصة الحين: AAA عدّى نقطة الدخول والشراء قوي \(اليوم 66%، وآخر 15 دقيقة 71%\)/);
-  assert.match(ev[0], /• AAA · صناعة رقائق\n(   🕐 وقت التوصية: [^\n]*\n)?   💵 السعر: 50\.4\$ \(\+2\.0%\)\n   🟢 الدخول فوق: 50\$\n   🎯 الأهداف: 52\$ · 54\$ · 56\$\n   🛑 وقف الخسارة: 48\$/);
-  assert.match(ev[1], /^📈 سالم · المحلل الفني\n⚡ فرصة الحين: CCC داخل منطقة الشراء/);
+  assert.match(ev[0], /^🚀 سعود · محلل الزخم\n🟢⚡ إشارة دخول قوية: AAA عدّى نقطة الدخول والشراء قوي \(اليوم 66%، وآخر 15 دقيقة 71%\)/);
+  assert.match(ev[0], /• AAA · صناعة رقائق\n   📅 تاريخ التوصية: 2026-11-06\n   💵 السعر: 50\.4\$ \(\+2\.0%\)\n   🟢 الدخول فوق: 50\$\n   🎯 الأهداف: 52\$ · 54\$ · 56\$\n   🛑 وقف الخسارة: 48\$/);
+  assert.match(ev[1], /^📈 سالم · المحلل الفني\n🟢⚡ إشارة دخول قوية: CCC داخل منطقة الشراء/);
   assert.match(ev[2], /🛑 EEE نزل تحت وقف الخسارة/);
   // the same again: nothing; the first target later: once
   assert.equal(liveEvents(picks, { quotes: { AAA: { price: 50.5 }, CCC: { price: 75 } }, buys: { AAA: 70, CCC: 70 }, recent: { AAA: 70, CCC: 70 } }, mem).length, 0);
@@ -455,4 +455,22 @@ test("🕐 the pick's time in Kuwait, the way it's said", async () => {
   assert.equal(clock(Date.parse("2026-12-21T14:15:00Z")), "5:15 العصر");
   assert.equal(clock(Date.parse("2026-12-21T21:05:00Z")), "12:05 بالليل");
   assert.equal(clock(Date.parse("2026-12-21T06:30:00Z")), "9:30 الصبح");
+});
+
+test("🟢 the entry signal: once, with the pick's own time, then the strong one, then the target", () => {
+  const at = Date.parse("2026-12-18T14:05:00Z");
+  const picks = [{ agent: "tech", code: "CDNA", day: "2026-12-18", at, price: 90, lo: 86.67, hi: 89.53, stop: 83.34, t1: 92.86, targets: [92.86, 97.62] }];
+  const mem = {};
+  const go = (price, buys = {}, recent = {}) => liveEvents(picks, { quotes: { CDNA: { price } }, buys, recent }, mem, {}, { today: "2026-12-18" });
+  assert.equal(go(91).length, 0);
+  const e = go(88);
+  assert.match(e[0], /🟢 إشارة دخول: CDNA دخل منطقة الشراء 86\.67–89\.53\$ الحين/);
+  assert.match(e[0], /🕐 وقت التوصية: الجمعة 18\/12 · 5:05 العصر/);
+  assert.equal(go(88.5).length, 0);
+  assert.match(go(88.5, { CDNA: 70 }, { CDNA: 70 })[0], /🟢⚡ إشارة دخول قوية/);
+  assert.match(go(93)[0], /وصل الهدف الأول[\s\S]*🕐 وقت التوصية: الجمعة 18\/12 · 5:05 العصر/);
+  // an old pick without a saved time: its date, never the message's time
+  const o = liveEvents([{ ...picks[0], at: undefined }], { quotes: { CDNA: { price: 93 } } }, {}, {}, { today: "2026-12-21" });
+  assert.match(o[0], /📅 تاريخ التوصية: 2026-12-18/);
+  assert.doesNotMatch(o[0], /وقت التوصية/);
 });

@@ -288,11 +288,19 @@ export function clock(ms = Date.now()) {
   const part = h >= 4 && h < 12 ? "الصبح" : h < 15 && h >= 12 ? "الظهر" : h >= 15 && h < 18 ? "العصر" : h >= 18 && h < 20 ? "المغرب" : "بالليل";
   return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${part}`;
 }
-export function stockBlock(code, { act = "", price, chg, entry, lo, hi, stop, targets = [], note = "", mine = false, fresh = false, at = Date.now() } = {}) {
+// the pick's time: today's just the hour; an older one with its day ("الجمعة 18/12 · 5:15 العصر")
+export function whenLine(at, day = "", now = Date.now()) {
+  const kd = (ms) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kuwait" }).format(new Date(ms));
+  if (!at) return day ? `📅 تاريخ التوصية: ${day}` : "";
+  const d = kd(at);
+  const wd = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"][new Date(`${d}T12:00:00Z`).getUTCDay()];
+  return `🕐 وقت التوصية: ${d === kd(now) ? "" : `${wd} ${d.slice(8)}/${d.slice(5, 7)} · `}${clock(at)} (بتوقيت الكويت)`;
+}
+export function stockBlock(code, { act = "", price, chg, entry, lo, hi, stop, targets = [], note = "", mine = false, fresh = false, at = Date.now(), day = "" } = {}) {
   const size = mine ? "" : sizeLine(entry || (lo && hi ? (lo + hi) / 2 : price), stop);
   return [
     `• ${code}${mine ? " 💼" : ""}${act ? ` · ${act}` : ""}${sharia.tag(code) ? ` · ${sharia.tag(code)}` : ""}`,
-    !mine && at && (entry || (lo && hi) || stop) ? `   🕐 وقت التوصية: ${clock(at)} (بتوقيت الكويت)` : "",
+    !mine && (at || day) && (entry || (lo && hi) || stop) ? `   ${whenLine(at, day)}` : "",
     price > 0 ? `   💵 السعر: ${n2(price)}$${Number.isFinite(chg) ? ` (${pct(chg)})` : ""}` : "",
     entry ? `   🟢 الدخول فوق: ${n2(entry)}$` : lo && hi ? `   🟢 منطقة الشراء: ${n2(lo)}$ – ${n2(hi)}$` : "",
     targets.length ? `   🎯 الأهداف${fresh ? " (من السعر الحالي)" : ""}: ${targets.map((t) => `${n2(t)}$`).join(" · ")}` : "",
@@ -568,7 +576,7 @@ export function liveEvents(picks, { quotes = {}, buys = {}, recent = {} } = {}, 
     const T = (p.targets?.length ? p.targets : R > 0 ? [p.t1, p.t1 + R, p.t1 + 2 * R].map((v) => Math.round(v * 100) / 100) : [p.t1]).filter((v) => v > 0);
     const when = !today || p.day === today ? "من توصية اليوم" : `من توصية ${p.day}`;
     const gain = entry > 0 ? ` (${px >= entry ? "+" : ""}${n2(((px - entry) / entry) * 100, 1)}% من الدخول ${n2(entry)}$)` : "";
-    const block = (note) => `${a.icon} ${a.name} · ${a.ar}\n${note}\n\n${stockBlock(p.code, { act: acts[p.code], price: px, chg: q.changePct, entry: p.entry, lo: p.lo, hi: p.hi, stop: p.stop, targets: T })}`;
+    const block = (note) => `${a.icon} ${a.name} · ${a.ar}\n${note}\n\n${stockBlock(p.code, { act: acts[p.code], price: px, chg: q.changePct, entry: p.entry, lo: p.lo, hi: p.hi, stop: p.stop, targets: T, at: p.at || null, day: p.day })}`;
     const reached = T.reduce((n, t, i) => (px >= t ? i + 1 : n), 0);
     const hitBefore = T.some((_, i) => mem[key(`t${i + 1}`)]);
     if (reached) {
@@ -592,9 +600,17 @@ export function liveEvents(picks, { quotes = {}, buys = {}, recent = {} } = {}, 
       if (once("stop")) ev.push(block(`🛑 ${p.code} نزل تحت وقف الخسارة ${when}${gain}. التوصية انتهت.`));
       continue;
     }
-    if (today && p.day !== today) continue; // the opportunity: today's picks only
     const inEntry = p.entry ? px >= p.entry && px < (T[0] || Infinity) : p.lo && p.hi ? px >= p.lo && px <= p.hi : false;
-    if (inEntry && buys[p.code] >= 60 && recent[p.code] >= 60 && once("go")) ev.push(block(`⚡ فرصة الحين: ${p.code} ${p.entry ? "عدّى نقطة الدخول" : "داخل منطقة الشراء"} والشراء قوي (اليوم ${buys[p.code]}%، وآخر 15 دقيقة ${recent[p.code]}%).\nتأكيد، مو ضمان. حط الوقف من البداية.`));
+    // ⚡ today's pick confirming with strong buying (the green entry signal with it)
+    const strong = inEntry && (!today || p.day === today) && buys[p.code] >= 60 && recent[p.code] >= 60;
+    if (strong && once("go")) {
+      mem[key("in")] = 1;
+      ev.push(block(`🟢⚡ إشارة دخول قوية: ${p.code} ${p.entry ? "عدّى نقطة الدخول" : "داخل منطقة الشراء"} والشراء قوي (اليوم ${buys[p.code]}%، وآخر 15 دقيقة ${recent[p.code]}%).\nتأكيد، مو ضمان. حط الوقف من البداية.`));
+      continue;
+    }
+    // 🟢 the entry signal: the first time the price is over the entry (or inside the zone), once
+    // (only picks with a saved time: the older ones may have been in for days, so "now" would be wrong)
+    if (inEntry && p.at && once("in")) ev.push(block(`🟢 إشارة دخول: ${p.code} ${p.entry ? `عدّى نقطة الدخول ${n2(p.entry)}$` : `دخل منطقة الشراء ${n2(p.lo)}–${n2(p.hi)}$`} الحين، والسعر ${n2(px)}$ ${when}.${Number.isFinite(buys[p.code]) ? ` الشراء اليوم ${buys[p.code]}%.` : ""}\nحط الوقف من البداية. تحليل، مو ضمان.`));
   }
   return ev;
 }
